@@ -212,8 +212,9 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
                       borderRadius: BorderRadius.circular(8),
                       child: widget.bookData['coverUrl'] != null
                           ? Image.network(
-                              widget.bookData['coverUrl'],
+                              (widget.bookData['coverUrl'] as String).replaceFirst('http://', 'https://'),
                               fit: BoxFit.cover,
+                              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                               errorBuilder: (context, error, stackTrace) {
                                 return const Icon(Icons.book, size: 50);
                               },

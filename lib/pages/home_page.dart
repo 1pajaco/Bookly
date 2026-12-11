@@ -148,8 +148,9 @@ class _HomePageState extends State<HomePage> {
                         color: Colors.grey[800],
                         child: data['coverUrl'] != null
                             ? Image.network(
-                                data['coverUrl'],
+                                (data['coverUrl'] as String).replaceFirst('http://', 'https://'),
                                 fit: BoxFit.cover,
+                                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                                 errorBuilder: (context, error, stackTrace) {
                                   return const Icon(Icons.book, size: 50);
                                 },
