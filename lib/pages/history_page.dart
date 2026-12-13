@@ -122,8 +122,9 @@ class _CoverImage extends StatelessWidget {
         color: Colors.grey.shade200,
         child: hasUrl
             ? Image.network(
-                url,
+                url.replaceFirst('http://', 'https://'),
                 fit: BoxFit.cover,
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                 errorBuilder: (context, error, stackTrace) => const Icon(Icons.book, size: 32),
               )
             : const Icon(Icons.book, size: 32),
