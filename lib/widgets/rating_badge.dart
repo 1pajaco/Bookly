@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 /// Matches the average of the mock reviews in review_section.dart.
 const double kMockAverageRating = 4.5;
 
-/// The book's average rating. Reads `avgRating` from the book document once the
-/// backend writes it, and shows mock data until then.
+/// The book's average rating. Reads `ratingAvg` from the book document
+/// (per docs/DATA_MODEL.md) once populated, and shows mock data until then.
 double ratingFor(Map<String, dynamic> book) =>
-    (book['avgRating'] as num?)?.toDouble() ?? kMockAverageRating;
+    (book['ratingAvg'] as num?)?.toDouble() ?? kMockAverageRating;
 
 class RatingBadge extends StatelessWidget {
   const RatingBadge({super.key, required this.rating});
