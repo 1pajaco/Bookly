@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../auth.dart';
 import '../services/rental_service.dart';
 import '../services/librarian_service.dart';
@@ -241,11 +240,11 @@ class _ProfilePageState extends State<ProfilePage> {
                                                     ),
                                                     child: ClipRRect(
                                                       borderRadius: BorderRadius.circular(4),
-                                                      child: CachedNetworkImage(
-                                                        imageUrl: rental.bookCoverUrl,
+                                                      child: Image.network(
+                                                        rental.bookCoverUrl.replaceFirst('http://', 'https://'),
                                                         fit: BoxFit.cover,
-                                                        placeholder: (c, url) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                                                        errorWidget: (c, url, err) => const Icon(Icons.book, size: 20),
+                                                        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                                                        errorBuilder: (context, error, stackTrace) => const Icon(Icons.book, size: 20),
                                                       ),
                                                     ),
                                                   )
