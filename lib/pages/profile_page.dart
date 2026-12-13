@@ -1,16 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../auth.dart';
+import '../models/rental.dart';
 import '../services/rental_service.dart';
 import '../services/librarian_service.dart';
+import '../widgets/book_cover.dart';
+import '../widgets/responsive_shell.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, this.showBack = true});
+  const ProfilePage({super.key, this.showBack = true, this.embedded = false});
 
   final bool showBack;
+
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -19,389 +26,437 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
-  List<dynamic> _selectedEvents = const [];
   bool _isOffline = false;
-  Stream<List<ConnectivityResult>>? _connectivityStream;
-  late final Stream<List<ConnectivityResult>> _connectivityBroadcast;
-  late final Future<List<ConnectivityResult>> _initialConnectivity;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
-  Widget _title() {
-    return const Text('Profile');
-  }
+  // Created once, so selecting a calendar day does not reload everything.
+  late final Future<String?> _libraryId;
+  late final Stream<List<Rental>> _rentals;
+  final Map<String, Future<String>> _libraryNames = {};
 
   DateTime _normalize(DateTime d) => DateTime(d.year, d.month, d.day);
 
   @override
   void initState() {
     super.initState();
-    _initialConnectivity = Connectivity().checkConnectivity();
-    _connectivityBroadcast = Connectivity().onConnectivityChanged;
-    _connectivityStream = _connectivityBroadcast;
+    final user = Auth().currentUser;
+    _libraryId = user != null
+        ? LibrarianService.getLibraryIdByUid(user.uid)
+        : Future.value(null);
+    _rentals = user != null
+        ? RentalService.getUserRentals(user.uid)
+        : const Stream.empty();
     _listenConnectivity();
   }
 
-  void _listenConnectivity() async {
-    // initial state
-    final initial = await _initialConnectivity;
-    // On newer connectivity_plus, checkConnectivity returns a list; use first if present
-    final initialResult = initial.isNotEmpty ? initial.first : ConnectivityResult.none;
-    _setOffline(initialResult);
-
-    _connectivityStream?.listen((statusList) {
-      final status = statusList.isNotEmpty ? statusList.first : ConnectivityResult.none;
-      _setOffline(status);
-    });
+  Future<void> _listenConnectivity() async {
+    final connectivity = Connectivity();
+    _connectivitySub = connectivity.onConnectivityChanged.listen(_setOffline);
+    _setOffline(await connectivity.checkConnectivity());
   }
 
-  void _setOffline(ConnectivityResult status) {
-    final offline = status == ConnectivityResult.none;
-    if (_isOffline != offline && mounted) {
-      setState(() {
-        _isOffline = offline;
-      });
+  void _setOffline(List<ConnectivityResult> results) {
+    final offline = results.isEmpty || results.first == ConnectivityResult.none;
+    if (mounted && _isOffline != offline) {
+      setState(() => _isOffline = offline);
     }
   }
 
   @override
   void dispose() {
+    _connectivitySub?.cancel();
     super.dispose();
+  }
+
+  Future<String> _libraryName(String libraryId) {
+    return _libraryNames.putIfAbsent(libraryId, () async {
+      final doc = await FirebaseFirestore.instance
+          .collection('libraries')
+          .doc(libraryId)
+          .get();
+      final name = (doc.data()?['name'] as String?)?.trim();
+      return name != null && name.isNotEmpty ? name : 'Unknown library';
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = Auth().currentUser;
+    final body = SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1150),
+          child: _buildContent(),
+        ),
+      ),
+    );
+
+    if (widget.embedded) return body;
 
     return Scaffold(
       appBar: AppBar(
-        title: _title(),
+        title: const Text('Profile'),
         centerTitle: true,
         leading: widget.showBack
             ? IconButton(
                 icon: const Icon(Icons.arrow_back),
+                tooltip: 'Back',
                 onPressed: () => Navigator.pop(context),
               )
             : null,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: FutureBuilder<String?>(
-          future: user != null ? LibrarianService.getLibraryIdByUid(user.uid) : Future.value(null),
-          builder: (context, snapshot) {
-            final libId = snapshot.data;
-            final isLibrarian = libId != null;
+      body: body,
+    );
+  }
 
-            return Column(
+  Widget _buildContent() {
+    return FutureBuilder<String?>(
+      future: _libraryId,
+      builder: (context, snapshot) {
+        final libId = snapshot.data;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_isOffline) _buildOfflineBanner(),
+            _buildUsernameCard(),
+            const SizedBox(height: 20),
+            if (libId != null)
+              _buildLibraryCard(libId)
+            else
+              _buildRentalsAndCalendar(),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildOfflineBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade700.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.cloud_off, color: Colors.white),
+          SizedBox(width: 8),
+          Text(
+            'Offline mode',
+            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel(Widget child) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildUsernameCard() {
+    final scheme = Theme.of(context).colorScheme;
+    final user = Auth().currentUser;
+
+    return _panel(
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                if (_isOffline)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade700.withOpacity(0.9),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: const [
-                        Icon(Icons.cloud_off, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text(
-                          'Offline mode',
-                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
-                        ),
-                      ],
+              children: [
+                Text(
+                  'Username',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  user?.email?.split('@').first ?? 'User',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.person,
+              size: 30,
+              color: scheme.onPrimaryContainer,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLibraryCard(String libraryId) {
+    return _panel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Assigned Library',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 8),
+          FutureBuilder<String>(
+            future: _libraryName(libraryId),
+            builder: (context, snap) => Text(
+              snap.data ??
+                  (snap.hasError ? 'Unknown library' : 'Loading library...'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRentalsAndCalendar() {
+    return StreamBuilder<List<Rental>>(
+      stream: _rentals,
+      builder: (context, snapshot) {
+        final isDesktop = ResponsiveBreakpoints.isDesktop(context);
+        final rentals = snapshot.data ?? const <Rental>[];
+        final events = <DateTime, List<Rental>>{};
+        for (final r in rentals) {
+          events.putIfAbsent(_normalize(r.dueDate), () => []).add(r);
+        }
+
+        final list = _panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'List of rented books',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                // Roughly the calendar's height when the two sit side by side.
+                height: isDesktop ? 320 : 200,
+                child: _buildRentalList(snapshot),
+              ),
+            ],
+          ),
+        );
+        final calendar = _buildCalendar(events);
+
+        if (isDesktop) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: list),
+              const SizedBox(width: 20),
+              Expanded(child: calendar),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [list, const SizedBox(height: 20), calendar],
+        );
+      },
+    );
+  }
+
+  Widget _buildRentalList(AsyncSnapshot<List<Rental>> snapshot) {
+    final muted = TextStyle(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+
+    if (Auth().currentUser == null) {
+      return Center(child: Text('Please log in to view rentals', style: muted));
+    }
+    if (snapshot.hasError) {
+      return Center(
+        child: Text(
+          'Error loading rentals',
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      );
+    }
+    if (snapshot.connectionState == ConnectionState.waiting) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final rentals = snapshot.data ?? const <Rental>[];
+    if (rentals.isEmpty) {
+      return Center(child: Text('No rented books yet', style: muted));
+    }
+
+    return ListView.builder(
+      itemCount: rentals.length,
+      itemBuilder: (context, index) {
+        final rental = rentals[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 50,
+                  height: 75,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: BookCover(
+                      url: rental.bookCoverUrl,
+                      iconSize: 20,
+                      offlineCache: true,
                     ),
                   ),
-                // Username Section
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Username',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            user?.email?.split('@').first ?? 'User',
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          color: Colors.grey[300],
-                          borderRadius: BorderRadius.circular(8),
+                      Text(
+                        rental.bookTitle,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
                         ),
-                        child: const Icon(Icons.person, size: 30),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Due: ${rental.dueDate.toString().split(' ')[0]}',
+                        style: muted.copyWith(fontSize: 12),
+                      ),
+                      const SizedBox(height: 4),
+                      if (rental.libraryId != null)
+                        _fromLibrary(
+                          rental.libraryId!,
+                          muted.copyWith(fontSize: 12),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-
-                if (isLibrarian) ...[
-                  // Librarian: show assigned library info
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.grey),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Assigned Library',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 8),
-                        FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                          future: FirebaseFirestore.instance.collection('libraries').doc(libId).get(),
-                          builder: (context, libSnap) {
-                            if (libSnap.connectionState == ConnectionState.waiting) {
-                              return const Text('Loading library...');
-                            }
-                            final data = libSnap.data?.data();
-                            final name = (data?['name'] as String?)?.trim();
-                            return Text(
-                              name != null && name.isNotEmpty ? name : 'Unknown library',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else ...[
-                  // Non-librarian: show rentals and calendar
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.grey),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'List of rented books',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          height: 200,
-                          child: user != null
-                              ? StreamBuilder(
-                                  stream: RentalService.getUserRentals(user.uid),
-                                  builder: (context, snapshot) {
-                                    if (snapshot.connectionState == ConnectionState.waiting) {
-                                      return const Center(child: CircularProgressIndicator());
-                                    }
-
-                                    if (snapshot.hasError) {
-                                      return Center(
-                                        child: Text('Error loading rentals', style: TextStyle(color: Colors.red[400])),
-                                      );
-                                    }
-
-                                    final rentals = snapshot.data ?? [];
-                                    if (rentals.isEmpty) {
-                                      return const Center(child: Text('No rented books yet', style: TextStyle(color: Colors.grey)));
-                                    }
-
-                                    return ListView.builder(
-                                      itemCount: rentals.length,
-                                      itemBuilder: (context, index) {
-                                        final rental = rentals[index];
-                                        return Card(
-                                          margin: const EdgeInsets.only(bottom: 12),
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(12),
-                                            child: Row(
-                                              children: [
-                                                if (rental.bookCoverUrl.isNotEmpty)
-                                                  Container(
-                                                    width: 50,
-                                                    height: 75,
-                                                    decoration: BoxDecoration(
-                                                      borderRadius: BorderRadius.circular(4),
-                                                      color: Colors.grey[800],
-                                                    ),
-                                                    child: ClipRRect(
-                                                      borderRadius: BorderRadius.circular(4),
-                                                      child: CachedNetworkImage(
-                                                        imageUrl: rental.bookCoverUrl,
-                                                        fit: BoxFit.cover,
-                                                        placeholder: (c, url) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                                                        errorWidget: (c, url, err) => const Icon(Icons.book, size: 20),
-                                                      ),
-                                                    ),
-                                                  )
-                                                else
-                                                  Container(
-                                                    width: 50,
-                                                    height: 75,
-                                                    decoration: BoxDecoration(
-                                                      borderRadius: BorderRadius.circular(4),
-                                                      color: Colors.grey[800],
-                                                    ),
-                                                    child: const Icon(Icons.book, size: 20),
-                                                  ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        rental.bookTitle,
-                                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      Text(
-                                                        'Due: ${rental.dueDate.toString().split(' ')[0]}',
-                                                        style: TextStyle(fontSize: 12, color: Colors.grey[400]),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      // Show library name if available
-                                                      if (rental.libraryId != null)
-                                                        FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                                                          future: FirebaseFirestore.instance.collection('libraries').doc(rental.libraryId).get(),
-                                                          builder: (context, libSnap) {
-                                                            if (libSnap.connectionState == ConnectionState.waiting) {
-                                                              return const Text('Library: loading...', style: TextStyle(fontSize: 12, color: Colors.grey));
-                                                            }
-                                                            final data = libSnap.data?.data();
-                                                            final name = (data?['name'] as String?)?.trim();
-                                                            return Text(
-                                                              'From: ${name != null && name.isNotEmpty ? name : 'Unknown library'}',
-                                                              style: TextStyle(fontSize: 12, color: Colors.grey[400]),
-                                                            );
-                                                          },
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    );
-                                  },
-                                )
-                              : const Center(child: Text('Please log in to view rentals', style: TextStyle(color: Colors.grey))),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  // Calendar integrated with user rentals (due dates)
-                  StreamBuilder(
-                    stream: user != null ? RentalService.getUserRentals(user.uid) : const Stream.empty(),
-                    builder: (context, snap) {
-                      final rentals = (snap.data ?? []) as List<dynamic>;
-                      final Map<DateTime, List<dynamic>> events = {};
-                      for (final r in rentals) {
-                        final day = _normalize(r.dueDate);
-                        events.putIfAbsent(day, () => []);
-                        events[day]!.add(r);
-                      }
-
-                      return Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Calendar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              width: double.infinity,
-                              child: TableCalendar<dynamic>(
-                                firstDay: DateTime.utc(2010, 1, 1),
-                                lastDay: DateTime.utc(2035, 12, 31),
-                                focusedDay: _focusedDay,
-                                rowHeight: 40,
-                                availableCalendarFormats: const {CalendarFormat.month: 'Month'},
-                                selectedDayPredicate: (day) => _selectedDay != null && isSameDay(_selectedDay, day),
-                                onDaySelected: (selectedDay, focusedDay) {
-                                  setState(() {
-                                    _selectedDay = selectedDay;
-                                    _focusedDay = focusedDay;
-                                    _selectedEvents = events[_normalize(selectedDay)] ?? [];
-                                  });
-                                },
-                                eventLoader: (day) => events[_normalize(day)] ?? const [],
-                                calendarStyle: const CalendarStyle(
-                                  markerDecoration: BoxDecoration(color: Colors.deepPurple, shape: BoxShape.circle),
-                                  outsideDaysVisible: false,
-                                ),
-                                headerStyle: const HeaderStyle(
-                                  formatButtonVisible: false,
-                                  titleCentered: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            if (_selectedEvents.isNotEmpty)
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Selected day', style: TextStyle(fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 6),
-                                  ..._selectedEvents.map((e) => Card(
-                                        child: ListTile(
-                                          leading: const Icon(Icons.book),
-                                          title: Text(e.bookTitle),
-                                          subtitle: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text('Due: ${_normalize(e.dueDate).toString().split(' ')[0]}'),
-                                              if (e.libraryId != null)
-                                                FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                                                  future: FirebaseFirestore.instance.collection('libraries').doc(e.libraryId).get(),
-                                                  builder: (context, libSnap) {
-                                                    if (libSnap.connectionState == ConnectionState.waiting) {
-                                                      return const Text('Library: loading...', style: TextStyle(fontSize: 12));
-                                                    }
-                                                    final data = libSnap.data?.data();
-                                                    final name = (data?['name'] as String?)?.trim();
-                                                    return Text('From: ${name != null && name.isNotEmpty ? name : 'Unknown library'}');
-                                                  },
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      )),
-                                ],
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
               ],
-            );
-          },
-        ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _fromLibrary(String libraryId, [TextStyle? style]) {
+    return FutureBuilder<String>(
+      future: _libraryName(libraryId),
+      builder: (context, snap) => Text(
+        snap.hasData
+            ? 'From: ${snap.data}'
+            : (snap.hasError ? 'From: Unknown library' : 'Library: loading...'),
+        style: style,
+      ),
+    );
+  }
+
+  Widget _buildCalendar(Map<DateTime, List<Rental>> events) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _selectedDay == null
+        ? const <Rental>[]
+        : events[_normalize(_selectedDay!)] ?? const <Rental>[];
+
+    return _panel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Calendar',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 8),
+          // TableCalendar fills the width of this panel.
+          TableCalendar<Rental>(
+            firstDay: DateTime.utc(2010, 1, 1),
+            lastDay: DateTime.utc(2035, 12, 31),
+            focusedDay: _focusedDay,
+            rowHeight: 40,
+            availableCalendarFormats: const {CalendarFormat.month: 'Month'},
+            selectedDayPredicate: (day) =>
+                _selectedDay != null && isSameDay(_selectedDay, day),
+            onDaySelected: (selectedDay, focusedDay) {
+              setState(() {
+                _selectedDay = selectedDay;
+                _focusedDay = focusedDay;
+              });
+            },
+            onPageChanged: (focusedDay) => _focusedDay = focusedDay,
+            eventLoader: (day) => events[_normalize(day)] ?? const [],
+            calendarStyle: CalendarStyle(
+              markerDecoration: BoxDecoration(
+                color: scheme.tertiary,
+                shape: BoxShape.circle,
+              ),
+              todayDecoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              todayTextStyle: TextStyle(color: scheme.onPrimaryContainer),
+              selectedDecoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+              ),
+              selectedTextStyle: TextStyle(color: scheme.onPrimary),
+              weekendTextStyle: TextStyle(color: scheme.onSurfaceVariant),
+              outsideDaysVisible: false,
+            ),
+            headerStyle: const HeaderStyle(
+              formatButtonVisible: false,
+              titleCentered: true,
+            ),
+          ),
+          if (selected.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Selected day',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            for (final rental in selected)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.book),
+                  title: Text(rental.bookTitle),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Due: ${_normalize(rental.dueDate).toString().split(' ')[0]}',
+                      ),
+                      if (rental.libraryId != null)
+                        _fromLibrary(rental.libraryId!),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }

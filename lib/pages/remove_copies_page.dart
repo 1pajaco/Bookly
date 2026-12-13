@@ -3,9 +3,13 @@ import '../auth.dart';
 import '../services/book_service.dart';
 import '../services/library_service.dart';
 import '../services/librarian_service.dart';
+import '../widgets/responsive_shell.dart';
 
 class RemoveCopiesPage extends StatefulWidget {
-  const RemoveCopiesPage({super.key});
+  const RemoveCopiesPage({super.key, this.embedded = false});
+
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
 
   @override
   State<RemoveCopiesPage> createState() => _RemoveCopiesPageState();
@@ -41,10 +45,11 @@ class _RemoveCopiesPageState extends State<RemoveCopiesPage> {
     if (user == null) return;
     try {
       final libId = await LibrarianService.getLibraryIdByUid(user.uid);
-      if (mounted)
+      if (mounted) {
         setState(() {
           _libraryId = libId;
         });
+      }
     } catch (_) {}
   }
 
@@ -54,13 +59,16 @@ class _RemoveCopiesPageState extends State<RemoveCopiesPage> {
     });
     try {
       final results = await BookService.searchBooks(q);
+      if (!mounted) return;
       setState(() {
         _results = results;
       });
     } finally {
-      setState(() {
-        _isSearching = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isSearching = false;
+        });
+      }
     }
   }
 
@@ -76,6 +84,7 @@ class _RemoveCopiesPageState extends State<RemoveCopiesPage> {
       libraryId: libId,
       bookId: book['id'] as String,
     );
+    if (!mounted) return;
     setState(() {
       _availableInLibrary = stats['available'] ?? 0;
       _rentedInLibrary = stats['rented'] ?? 0;
@@ -146,18 +155,19 @@ class _RemoveCopiesPageState extends State<RemoveCopiesPage> {
         ),
       );
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isWorking = false;
         });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Remove Copies')),
-      body: Padding(
+    final body = ResponsiveFormContainer(
+      maxWidth: 760,
+      child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
@@ -245,6 +255,13 @@ class _RemoveCopiesPageState extends State<RemoveCopiesPage> {
           ],
         ),
       ),
+    );
+
+    if (widget.embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Remove Copies')),
+      body: body,
     );
   }
 }

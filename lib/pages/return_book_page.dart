@@ -5,9 +5,14 @@ import 'package:namer_app/services/rental_service.dart';
 import 'package:namer_app/models/rental.dart';
 import 'package:namer_app/auth.dart';
 import 'package:namer_app/services/librarian_service.dart';
+import 'package:namer_app/widgets/book_cover.dart';
+import 'package:namer_app/widgets/responsive_shell.dart';
 
 class ReturnBookPage extends StatefulWidget {
-  const ReturnBookPage({super.key});
+  const ReturnBookPage({super.key, this.embedded = false});
+
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
 
   @override
   State<ReturnBookPage> createState() => _ReturnBookPageState();
@@ -63,7 +68,10 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Search error: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('Search error: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     } finally {
       if (mounted) {
@@ -90,7 +98,10 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load rentals: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('Failed to load rentals: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
       setState(() {
         _selectedUser = null;
@@ -108,7 +119,9 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Return Book?'),
-        content: Text('Return "${rental.bookTitle}" for ${_selectedUser?.email}?'),
+        content: Text(
+          'Return "${rental.bookTitle}" for ${_selectedUser?.email}?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -140,7 +153,10 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
                 'This rental is overdue. Please collect a fee of \$${result.lateFee.toStringAsFixed(2)}.',
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK'),
+                ),
               ],
             ),
           );
@@ -158,25 +174,28 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
       } else {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to return book'), backgroundColor: Colors.red),
+          const SnackBar(
+            content: Text('Failed to return book'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error returning book: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('Error returning book: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Return Books'),
-        backgroundColor: Colors.deepPurple,
-      ),
-      body: Padding(
+    final body = ResponsiveFormContainer(
+      maxWidth: 760,
+      child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
@@ -199,8 +218,13 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
                         },
                       )
                     : null,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
               ),
               onChanged: _searchUsers,
             ),
@@ -209,118 +233,135 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
             Expanded(
               child: _selectedUser != null
                   ? _isLoadingRentals
-                      ? const Center(child: CircularProgressIndicator())
-                      : _userRentals.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.library_books, size: 48, color: Colors.grey),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    '${_selectedUser!.email}\nhas no active rentals',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(color: Colors.grey, fontSize: 16),
+                        ? const Center(child: CircularProgressIndicator())
+                        : _userRentals.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.library_books,
+                                  size: 48,
+                                  color: Colors.grey,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  '${_selectedUser!.email}\nhas no active rentals',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 16,
                                   ),
-                                ],
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: _userRentals.length,
-                              itemBuilder: (context, index) {
-                                final rentalData = _userRentals[index];
-                                final rental = rentalData['rental'] as Rental;
-                                final rentalId = rentalData['rentalId'] as String;
-
-                                return Card(
-                                  margin: const EdgeInsets.symmetric(vertical: 8),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12.0),
-                                    child: Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        // Book cover
-                                        Container(
-                                          width: 60,
-                                          height: 90,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(4),
-                                            image: DecorationImage(
-                                              image: NetworkImage(rental.bookCoverUrl),
-                                              fit: BoxFit.cover,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        // Book details
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                rental.bookTitle,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                'Due: ${rental.dueDate.toString().split(' ')[0]}',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: rental.dueDate.isBefore(DateTime.now())
-                                                      ? Colors.red
-                                                      : Colors.grey,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        // Return button
-                                        ElevatedButton(
-                                          onPressed: () => _returnBook(rentalId, rental),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.green,
-                                            foregroundColor: Colors.white,
-                                          ),
-                                          child: const Text('Return'),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            )
-                  : _isSearching
-                      ? const Center(child: CircularProgressIndicator())
-                      : _searchResults.isEmpty
-                          ? Center(
-                              child: Text(
-                                _searchController.text.isEmpty
-                                    ? 'Search for a user to see their rentals'
-                                    : 'No users found',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.grey),
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: _searchResults.length,
-                              itemBuilder: (context, index) {
-                                final user = _searchResults[index];
-                                return Card(
-                                  margin: const EdgeInsets.symmetric(vertical: 8),
-                                  child: ListTile(
-                                    title: Text(user.email),
-                                    subtitle: Text('ID: ${user.uid.substring(0, 8)}...'),
-                                    onTap: () => _selectUser(user),
-                                    trailing: const Icon(Icons.arrow_forward),
-                                  ),
-                                );
-                              },
+                                ),
+                              ],
                             ),
+                          )
+                        : ListView.builder(
+                            itemCount: _userRentals.length,
+                            itemBuilder: (context, index) {
+                              final rentalData = _userRentals[index];
+                              final rental = rentalData['rental'] as Rental;
+                              final rentalId = rentalData['rentalId'] as String;
+
+                              return Card(
+                                margin: const EdgeInsets.symmetric(vertical: 8),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12.0),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Book cover
+                                      SizedBox(
+                                        width: 60,
+                                        height: 90,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          child: BookCover(
+                                            url: rental.bookCoverUrl,
+                                            iconSize: 24,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      // Book details
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              rental.bookTitle,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'Due: ${rental.dueDate.toString().split(' ')[0]}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color:
+                                                    rental.dueDate.isBefore(
+                                                      DateTime.now(),
+                                                    )
+                                                    ? Colors.red
+                                                    : Colors.grey,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      // Return button
+                                      ElevatedButton(
+                                        onPressed: () =>
+                                            _returnBook(rentalId, rental),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.green,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        child: const Text('Return'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          )
+                  : _isSearching
+                  ? const Center(child: CircularProgressIndicator())
+                  : _searchResults.isEmpty
+                  ? Center(
+                      child: Text(
+                        _searchController.text.isEmpty
+                            ? 'Search for a user to see their rentals'
+                            : 'No users found',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _searchResults.length,
+                      itemBuilder: (context, index) {
+                        final user = _searchResults[index];
+                        return Card(
+                          margin: const EdgeInsets.symmetric(vertical: 8),
+                          child: ListTile(
+                            title: Text(user.email),
+                            subtitle: Text(
+                              'ID: ${user.uid.substring(0, 8)}...',
+                            ),
+                            onTap: () => _selectUser(user),
+                            trailing: const Icon(Icons.arrow_forward),
+                          ),
+                        );
+                      },
+                    ),
             ),
             // Back button
             if (_selectedUser != null)
@@ -340,6 +381,13 @@ class _ReturnBookPageState extends State<ReturnBookPage> {
           ],
         ),
       ),
+    );
+
+    if (widget.embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Return Books')),
+      body: body,
     );
   }
 }

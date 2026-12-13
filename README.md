@@ -14,10 +14,9 @@ Bookly is a library application built with Flutter and Firebase. It provides a s
 - Firebase: Firebase Auth, Cloud Firestore
 
 ## Running using flutter in Vscode
-COMMANDS:
-flutter devices               # list devices connected to your computer
-flutter run -d <device_id>    # replace with an ID from that list
+- flutter devices               # list devices connected to your computer
+- flutter run -d <device_id>    # replace with an ID from that list
 
 EXAMPLES:
-flutter run -d chrome ~ run in chrome tab
-flutter run -d ad81abd5 ~ example running on phone connected via USB
+- flutter run -d chrome ~ run in chrome tab
+- flutter run -d ad81abd5 ~ example running on phone connected via USB

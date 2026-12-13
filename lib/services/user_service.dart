@@ -95,6 +95,14 @@ class UserService {
   }
 
   /// Search for users by username/email or UID
+  // TODO(security): this downloads every user's email and UID to the client.
+  // Replace it with a server-side prefix query, e.g.
+  //   .where('email', isGreaterThanOrEqualTo: query)
+  //   .where('email', isLessThan: '$query\uf8ff')
+  //   .limit(20)
+  // (store a lowercased email field, because range queries are case-sensitive)
+  // and search a public profile collection that holds no email addresses for
+  // anything shown to ordinary readers (see publicProfiles in firestore.rules).
   static Future<List<UserModel>> searchUsers(String query) async {
     try {
       if (query.isEmpty) {
