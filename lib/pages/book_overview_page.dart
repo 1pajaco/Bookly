@@ -182,7 +182,7 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
     if (rentalId != null) _loadStock();
   }
 
-  // TODO(backend): save to reviews/{bookId}_{uid}. Throw on failure.
+  // TODO(backend): save to reviews/{uid}_{bookId}. Throw on failure.
   Future<void> _submitReview(int rating, String comment) async {}
 
   // TODO(backend): create or delete reviews/{reviewId}/likes/{uid}.
@@ -310,8 +310,10 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 8),
-        RatingBadge(rating: ratingFor(widget.bookData)),
+        if (ratingFor(widget.bookData) case final rating?) ...[
+          const SizedBox(height: 8),
+          RatingBadge(rating: rating),
+        ],
       ],
     );
   }
@@ -468,6 +470,7 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
       bookId: _bookId,
       canReview: user != null,
       canLike: user != null,
+      currentUserId: user?.uid,
       currentUsername: user?.email?.split('@').first ?? 'Reader',
       onSubmitReview: _submitReview,
       onToggleLike: _toggleLike,

@@ -400,11 +400,12 @@ class _BookCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   BookCover(url: book['coverUrl'] as String?),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: RatingBadge(rating: ratingFor(book)),
-                  ),
+                  if (ratingFor(book) case final rating?)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: RatingBadge(rating: rating),
+                    ),
                 ],
               ),
             ),
