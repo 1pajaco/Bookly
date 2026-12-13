@@ -3,23 +3,23 @@ import '../widgets/responsive_shell.dart';
 
 class FriendUserMock {
   final String uid;
-  final String username;
-  final String email;
+  final String displayName;
+  final String usernameLower;
   final String currentlyReading;
 
-  const FriendUserMock({
+  FriendUserMock({
     required this.uid,
-    required this.username,
-    required this.email,
+    required this.displayName,
+    String? usernameLower,
     this.currentlyReading = 'Dune',
-  });
+  }) : usernameLower = (usernameLower ?? displayName).toLowerCase();
 }
 
 enum FriendActivityType { borrowed, finished, reviewed }
 
 class FriendActivityMock {
   final String friendUid;
-  final String username;
+  final String displayName;
   final FriendActivityType type;
   final String bookTitle;
   final DateTime createdAt;
@@ -27,7 +27,7 @@ class FriendActivityMock {
 
   const FriendActivityMock({
     required this.friendUid,
-    required this.username,
+    required this.displayName,
     required this.type,
     required this.bookTitle,
     required this.createdAt,
@@ -35,41 +35,36 @@ class FriendActivityMock {
   });
 }
 
-const List<FriendUserMock> _mockFriends = [
+final List<FriendUserMock> _mockFriends = [
   FriendUserMock(
     uid: 'u1',
-    username: 'ana.k',
-    email: 'ana.k@example.com',
+    displayName: 'ana.k',
     currentlyReading: 'The Hobbit',
   ),
   FriendUserMock(
     uid: 'u2',
-    username: 'luka_b',
-    email: 'luka.b@example.com',
+    displayName: 'luka_b',
     currentlyReading: '1984',
   ),
 ];
 
-const List<FriendUserMock> _mockRequests = [
+final List<FriendUserMock> _mockRequests = [
   FriendUserMock(
     uid: 'u3',
-    username: 'nina.m',
-    email: 'nina.m@example.com',
+    displayName: 'nina.m',
     currentlyReading: 'Foundation',
   ),
 ];
 
-const List<FriendUserMock> _mockDiscoverable = [
+final List<FriendUserMock> _mockDiscoverable = [
   FriendUserMock(
     uid: 'u4',
-    username: 'jan.novak',
-    email: 'jan.novak@example.com',
+    displayName: 'jan.novak',
     currentlyReading: 'Dune',
   ),
   FriendUserMock(
     uid: 'u5',
-    username: 'sara.p',
-    email: 'sara.p@example.com',
+    displayName: 'sara.p',
     currentlyReading: 'Fahrenheit 451',
   ),
 ];
@@ -77,7 +72,7 @@ const List<FriendUserMock> _mockDiscoverable = [
 List<FriendActivityMock> _mockActivity() => [
   FriendActivityMock(
     friendUid: 'u1',
-    username: 'ana.k',
+    displayName: 'ana.k',
     type: FriendActivityType.reviewed,
     bookTitle: 'Dune',
     rating: 5,
@@ -85,14 +80,14 @@ List<FriendActivityMock> _mockActivity() => [
   ),
   FriendActivityMock(
     friendUid: 'u2',
-    username: 'luka_b',
+    displayName: 'luka_b',
     type: FriendActivityType.borrowed,
     bookTitle: '1984',
     createdAt: DateTime.now().subtract(const Duration(days: 1)),
   ),
   FriendActivityMock(
     friendUid: 'u1',
-    username: 'ana.k',
+    displayName: 'ana.k',
     type: FriendActivityType.finished,
     bookTitle: 'Foundation',
     createdAt: DateTime.now().subtract(const Duration(days: 4)),
@@ -101,9 +96,10 @@ List<FriendActivityMock> _mockActivity() => [
 
 /// Friends, incoming requests, reader search and friends' activity.
 ///
-/// Backend wiring: pass the lists from Firestore streams and implement the
-/// callbacks. Any list left null shows mock data. The UI updates immediately
-/// and rolls back if a callback throws.
+/// Backend wiring (aligned with docs/DATA_MODEL.md):
+/// - Search queries `users.usernameLower` (never `email`).
+/// - Friend requests use sorted-pair IDs `{minUid}_{maxUid}` in `friendRequests`.
+/// - Accepted friendships live in `users/{uid}/friends/{friendUid}`.
 class FriendsPage extends StatefulWidget {
   final bool embedded;
   final List<FriendUserMock>? friends;
@@ -314,9 +310,9 @@ class _FriendsPageState extends State<FriendsPage>
         return Card(
           child: Center(
             child: ListTile(
-              leading: _avatar(friend.username),
+              leading: _avatar(friend.displayName),
               title: Text(
-                friend.username,
+                friend.displayName,
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
@@ -350,7 +346,6 @@ class _FriendsPageState extends State<FriendsPage>
           return Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              // Buttons drop below the name on narrow screens.
               child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -360,20 +355,13 @@ class _FriendsPageState extends State<FriendsPage>
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _avatar(request.username),
+                      _avatar(request.displayName),
                       const SizedBox(width: 12),
                       Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(request.username),
-                            if (request.email.isNotEmpty)
-                              Text(
-                                request.email,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                          ],
+                        child: Text(
+                          request.displayName,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -404,10 +392,7 @@ class _FriendsPageState extends State<FriendsPage>
   Widget _buildSearch() {
     final matches = _discoverableUsers
         .where(
-          (u) =>
-              _query.isEmpty ||
-              u.username.toLowerCase().contains(_query) ||
-              u.email.toLowerCase().contains(_query),
+          (u) => _query.isEmpty || u.usernameLower.contains(_query),
         )
         .toList();
 
@@ -419,7 +404,7 @@ class _FriendsPageState extends State<FriendsPage>
             TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
-                hintText: 'Search readers by username or email...',
+                hintText: 'Search readers by username...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
@@ -457,8 +442,8 @@ class _FriendsPageState extends State<FriendsPage>
 
     return Card(
       child: ListTile(
-        leading: _avatar(user.username),
-        title: Text(user.username),
+        leading: _avatar(user.displayName),
+        title: Text(user.displayName),
         subtitle: Text('Currently reading: ${user.currentlyReading}'),
         trailing: FilledButton.tonalIcon(
           onPressed: sent || isFriend ? null : () => _sendRequest(user),
@@ -499,8 +484,10 @@ class _FriendsPageState extends State<FriendsPage>
           final rating = item.rating == null ? '' : ' ${item.rating} out of 5';
           return Card(
             child: ListTile(
-              leading: _avatar(item.username),
-              title: Text('${item.username} $action ${item.bookTitle}$rating'),
+              leading: _avatar(item.displayName),
+              title: Text(
+                '${item.displayName} $action ${item.bookTitle}$rating',
+              ),
               subtitle: Text(_timeAgo(item.createdAt)),
             ),
           );

@@ -2,30 +2,35 @@ import 'package:flutter/material.dart';
 
 class ReviewItemMock {
   final String id;
-  final String username;
+  final String userId;
+  final String userDisplayName;
   final int rating;
-  final String comment;
+  final String? text;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   int likesCount;
   bool isLikedByMe;
 
   ReviewItemMock({
     required this.id,
-    required this.username,
+    required this.userId,
+    required this.userDisplayName,
     required this.rating,
-    required this.comment,
+    this.text,
     required this.createdAt,
+    this.updatedAt,
     this.likesCount = 0,
     this.isLikedByMe = false,
   });
 }
 
-List<ReviewItemMock> mockReviews() => [
+List<ReviewItemMock> mockReviews(String bookId) => [
   ReviewItemMock(
-    id: 'rev_1',
-    username: 'ana.k',
+    id: 'u1_$bookId',
+    userId: 'u1',
+    userDisplayName: 'ana.k',
     rating: 5,
-    comment:
+    text:
         'Incredible pacing and world-building. Picked it up at the central '
         'library and finished it in two days.',
     createdAt: DateTime.now().subtract(const Duration(days: 3)),
@@ -33,10 +38,11 @@ List<ReviewItemMock> mockReviews() => [
     isLikedByMe: true,
   ),
   ReviewItemMock(
-    id: 'rev_2',
-    username: 'marko_reads',
+    id: 'u2_$bookId',
+    userId: 'u2',
+    userDisplayName: 'marko_reads',
     rating: 4,
-    comment:
+    text:
         'Great read overall, though the middle chapters slow down slightly '
         'before the finale.',
     createdAt: DateTime.now().subtract(const Duration(days: 9)),
@@ -44,16 +50,19 @@ List<ReviewItemMock> mockReviews() => [
   ),
 ];
 
-/// Star rating summary, review form and review list for one book.
+/// Star rating summary, review composer/editor, and review list for one book.
 ///
-/// Backend wiring: pass [reviews] from a Firestore stream and implement
-/// [onSubmitReview] / [onToggleLike]. Without [reviews] it shows mock data.
-/// The UI updates immediately and rolls back if a callback throws.
+/// Backend wiring (aligned with docs/DATA_MODEL.md):
+/// - Document ID is `{userId}_{bookId}` (one review per user per book; edits
+///   overwrite the same doc and set `updatedAt`).
+/// - Fields: `bookId`, `userId`, `userDisplayName`, `rating` (1-5), `text?`,
+///   `createdAt`, `updatedAt?`.
 class ReviewSection extends StatefulWidget {
   final String bookId;
   final bool canReview;
   final bool canLike;
   final String currentUsername;
+  final String? currentUserId;
   final String cannotReviewMessage;
   final List<ReviewItemMock>? reviews;
   final Future<void> Function(int rating, String comment)? onSubmitReview;
@@ -64,6 +73,7 @@ class ReviewSection extends StatefulWidget {
     required this.bookId,
     required this.canReview,
     required this.currentUsername,
+    this.currentUserId,
     this.canLike = true,
     this.cannotReviewMessage = 'Log in to write a review.',
     this.reviews,
@@ -76,25 +86,52 @@ class ReviewSection extends StatefulWidget {
 }
 
 class _ReviewSectionState extends State<ReviewSection> {
-  static const int _maxCommentLength = 2000; // same limit as firestore.rules
+  static const int _maxCommentLength = 2000;
 
   final TextEditingController _commentCtrl = TextEditingController();
   int _selectedRating = 5;
   bool _submitting = false;
 
-  late List<ReviewItemMock> _reviews = List.of(widget.reviews ?? mockReviews());
+  late List<ReviewItemMock> _reviews = List.of(
+    widget.reviews ?? mockReviews(widget.bookId),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _syncComposerWithExistingReview();
+  }
 
   @override
   void didUpdateWidget(ReviewSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.bookId != oldWidget.bookId ||
         !identical(widget.reviews, oldWidget.reviews)) {
-      _reviews = List.of(widget.reviews ?? mockReviews());
+      _reviews = List.of(widget.reviews ?? mockReviews(widget.bookId));
+      _syncComposerWithExistingReview();
     }
   }
 
-  bool get _hasReviewed =>
-      _reviews.any((r) => r.username == widget.currentUsername);
+  int get _existingReviewIndex => _reviews.indexWhere((r) {
+    if (widget.currentUserId != null && widget.currentUserId!.isNotEmpty) {
+      return r.userId == widget.currentUserId;
+    }
+    return r.userDisplayName == widget.currentUsername;
+  });
+
+  bool get _hasReviewed => _existingReviewIndex != -1;
+
+  void _syncComposerWithExistingReview() {
+    final idx = _existingReviewIndex;
+    if (idx != -1) {
+      final existing = _reviews[idx];
+      _selectedRating = existing.rating;
+      _commentCtrl.text = existing.text ?? '';
+    } else {
+      _selectedRating = 5;
+      _commentCtrl.clear();
+    }
+  }
 
   double get _averageRating {
     if (_reviews.isEmpty) return 0.0;
@@ -110,36 +147,47 @@ class _ReviewSectionState extends State<ReviewSection> {
 
   Future<void> _handleSubmit() async {
     final text = _commentCtrl.text.trim();
-    if (text.isEmpty) {
-      _showMessage('Write a few words before posting.');
-      return;
-    }
-
     final rating = _selectedRating;
+    final isEdit = _hasReviewed;
+
     setState(() => _submitting = true);
     try {
       await widget.onSubmitReview?.call(rating, text);
       if (!mounted) return;
       setState(() {
-        // A live stream may already have delivered the new review.
-        if (!_hasReviewed) {
+        final idx = _existingReviewIndex;
+        final uid = widget.currentUserId ?? widget.currentUsername;
+        if (idx != -1) {
+          final prev = _reviews[idx];
+          _reviews[idx] = ReviewItemMock(
+            id: prev.id,
+            userId: prev.userId,
+            userDisplayName: widget.currentUsername,
+            rating: rating,
+            text: text.isEmpty ? null : text,
+            createdAt: prev.createdAt,
+            updatedAt: DateTime.now(),
+            likesCount: prev.likesCount,
+            isLikedByMe: prev.isLikedByMe,
+          );
+        } else {
           _reviews.insert(
             0,
             ReviewItemMock(
-              id: 'rev_${DateTime.now().millisecondsSinceEpoch}',
-              username: widget.currentUsername,
+              id: '${uid}_${widget.bookId}',
+              userId: uid,
+              userDisplayName: widget.currentUsername,
               rating: rating,
-              comment: text,
+              text: text.isEmpty ? null : text,
               createdAt: DateTime.now(),
             ),
           );
         }
-        _commentCtrl.clear();
-        _selectedRating = 5;
       });
+      _showMessage(isEdit ? 'Review updated.' : 'Review posted.');
     } catch (_) {
       if (!mounted) return;
-      _showMessage('Your review was not posted. Try again.');
+      _showMessage('Your review was not saved. Try again.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -273,7 +321,7 @@ class _ReviewSectionState extends State<ReviewSection> {
 
   Widget _buildComposer(ThemeData theme, TextStyle? titleStyle) {
     if (!widget.canReview) return Text(widget.cannotReviewMessage);
-    if (_hasReviewed) return const Text('You have reviewed this book.');
+    final isEdit = _hasReviewed;
 
     return Card(
       child: Padding(
@@ -281,7 +329,10 @@ class _ReviewSectionState extends State<ReviewSection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Write a Review', style: titleStyle),
+            Text(
+              isEdit ? 'Edit Your Review' : 'Write a Review',
+              style: titleStyle,
+            ),
             const SizedBox(height: 8),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -312,7 +363,7 @@ class _ReviewSectionState extends State<ReviewSection> {
               maxLines: 3,
               maxLength: _maxCommentLength,
               decoration: const InputDecoration(
-                hintText: 'Share your thoughts about this book...',
+                hintText: 'Share your thoughts about this book (optional)...',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -321,8 +372,8 @@ class _ReviewSectionState extends State<ReviewSection> {
               alignment: Alignment.centerRight,
               child: FilledButton.icon(
                 onPressed: _submitting ? null : _handleSubmit,
-                icon: const Icon(Icons.send, size: 18),
-                label: const Text('Post Review'),
+                icon: Icon(isEdit ? Icons.check : Icons.send, size: 18),
+                label: Text(isEdit ? 'Update Review' : 'Post Review'),
               ),
             ),
           ],
@@ -332,10 +383,12 @@ class _ReviewSectionState extends State<ReviewSection> {
   }
 
   Widget _buildReview(ThemeData theme, ReviewItemMock review) {
-    final date = review.createdAt;
+    final date = review.updatedAt ?? review.createdAt;
     final dateText =
         '${date.year}-${date.month.toString().padLeft(2, '0')}-'
-        '${date.day.toString().padLeft(2, '0')}';
+        '${date.day.toString().padLeft(2, '0')}'
+        '${review.updatedAt != null ? ' (edited)' : ''}';
+    final body = review.text?.trim() ?? '';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -349,9 +402,9 @@ class _ReviewSectionState extends State<ReviewSection> {
                 CircleAvatar(
                   radius: 16,
                   child: Text(
-                    review.username.isEmpty
+                    review.userDisplayName.isEmpty
                         ? '?'
-                        : review.username[0].toUpperCase(),
+                        : review.userDisplayName[0].toUpperCase(),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -360,7 +413,7 @@ class _ReviewSectionState extends State<ReviewSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        review.username,
+                        review.userDisplayName,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       _stars(review.rating, 14),
@@ -370,8 +423,10 @@ class _ReviewSectionState extends State<ReviewSection> {
                 Text(dateText, style: theme.textTheme.bodySmall),
               ],
             ),
-            const SizedBox(height: 10),
-            Text(review.comment, style: const TextStyle(height: 1.4)),
+            if (body.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(body, style: const TextStyle(height: 1.4)),
+            ],
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
