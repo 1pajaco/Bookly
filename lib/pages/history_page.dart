@@ -2,21 +2,28 @@ import 'package:flutter/material.dart';
 
 import '../models/rental.dart';
 import '../services/rental_service.dart';
+import '../widgets/book_cover.dart';
+import '../widgets/responsive_shell.dart';
 
 class HistoryPage extends StatelessWidget {
-  const HistoryPage({super.key, required this.userId});
+  const HistoryPage({super.key, required this.userId, this.embedded = false});
 
   final String userId;
 
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Rental History')),
-      body: StreamBuilder<List<Rental>>(
+    final body = ResponsiveFormContainer(
+      maxWidth: 760,
+      child: StreamBuilder<List<Rental>>(
         stream: RentalService.getUserRentalHistory(userId),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(child: Text('Error loading history: ${snapshot.error}'));
+            return Center(
+              child: Text('Error loading history: ${snapshot.error}'),
+            );
           }
 
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -37,7 +44,11 @@ class HistoryPage extends StatelessWidget {
               return Card(
                 child: ListTile(
                   leading: _CoverImage(url: rental.bookCoverUrl),
-                  title: Text(rental.bookTitle.isNotEmpty ? rental.bookTitle : 'Untitled book'),
+                  title: Text(
+                    rental.bookTitle.isNotEmpty
+                        ? rental.bookTitle
+                        : 'Untitled book',
+                  ),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Column(
@@ -46,7 +57,9 @@ class HistoryPage extends StatelessWidget {
                         Text('Rented: ${_formatDate(rental.rentalDate)}'),
                         Text('Due: ${_formatDate(rental.dueDate)}'),
                         if (rental.returnedDate != null)
-                          Text('Returned: ${_formatDate(rental.returnedDate!)}'),
+                          Text(
+                            'Returned: ${_formatDate(rental.returnedDate!)}',
+                          ),
                       ],
                     ),
                   ),
@@ -57,6 +70,13 @@ class HistoryPage extends StatelessWidget {
           );
         },
       ),
+    );
+
+    if (embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Rental History')),
+      body: body,
     );
   }
 
@@ -97,10 +117,7 @@ class _StatusChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          color: textColor,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -113,21 +130,12 @@ class _CoverImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasUrl = url.isNotEmpty;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 52,
-        height: 72,
-        color: Colors.grey.shade200,
-        child: hasUrl
-            ? Image.network(
-                url.replaceFirst('http://', 'https://'),
-                fit: BoxFit.cover,
-                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                errorBuilder: (context, error, stackTrace) => const Icon(Icons.book, size: 32),
-              )
-            : const Icon(Icons.book, size: 32),
+    return SizedBox(
+      width: 52,
+      height: 72,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: BookCover(url: url, iconSize: 32),
       ),
     );
   }

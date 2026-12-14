@@ -4,11 +4,15 @@ import 'package:namer_app/services/book_service.dart';
 import 'package:namer_app/services/library_service.dart';
 import '../auth.dart';
 import '../services/librarian_service.dart';
+import '../widgets/responsive_shell.dart';
 
 class BookAdminPage extends StatefulWidget {
-  const BookAdminPage({super.key, this.initialBookData});
+  const BookAdminPage({super.key, this.initialBookData, this.embedded = false});
 
   final Map<String, dynamic>? initialBookData;
+
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
 
   @override
   State<BookAdminPage> createState() => _BookAdminPageState();
@@ -67,7 +71,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
     _loadLibrarianLibraryId();
     if (widget.initialBookData != null) {
       // Pre-fill form with provided book data (treat as existing if id present)
-      _loadIntoForm(widget.initialBookData!, existing: (widget.initialBookData!['id'] != null));
+      _loadIntoForm(
+        widget.initialBookData!,
+        existing: (widget.initialBookData!['id'] != null),
+      );
     }
   }
 
@@ -90,18 +97,28 @@ class _BookAdminPageState extends State<BookAdminPage> {
 
   Future<void> _loadLibraryName(String libraryId) async {
     try {
-      final doc = await FirebaseFirestore.instance.collection('libraries').doc(libraryId).get();
+      final doc = await FirebaseFirestore.instance
+          .collection('libraries')
+          .doc(libraryId)
+          .get();
       final data = doc.data();
       final name = (data?['name'] as String?)?.trim();
       if (mounted) {
-        setState(() => _selectedLibraryName = name != null && name.isNotEmpty ? name : 'Unknown library');
+        setState(
+          () => _selectedLibraryName = name != null && name.isNotEmpty
+              ? name
+              : 'Unknown library',
+        );
       }
     } catch (_) {}
   }
 
   Future<void> _loadLibraryCopyStats(String libraryId) async {
     try {
-      final stats = await LibraryService.getCopyStats(libraryId: libraryId, bookId: _selectedBookId ?? '');
+      final stats = await LibraryService.getCopyStats(
+        libraryId: libraryId,
+        bookId: _selectedBookId ?? '',
+      );
       if (mounted) {
         setState(() {
           _selectedLibraryAvailableCopies = stats['available'] ?? 0;
@@ -123,7 +140,11 @@ class _BookAdminPageState extends State<BookAdminPage> {
     try {
       List<Map<String, dynamic>> res;
       if (_useGoogle) {
-        res = await BookService.searchGoogleBooks(title, author: author, maxResults: 10);
+        res = await BookService.searchGoogleBooks(
+          title,
+          author: author,
+          maxResults: 10,
+        );
       } else {
         // simple contains filter client-side
         final snap = await FirebaseFirestore.instance.collection('books').get();
@@ -137,19 +158,24 @@ class _BookAdminPageState extends State<BookAdminPage> {
               if ((data['retired'] as bool?) == true) return false;
               final t = (data['title'] ?? '').toString().toLowerCase();
               final a = (data['author'] ?? '').toString().toLowerCase();
-              return t.contains(title.toLowerCase()) || a.contains(author.toLowerCase());
+              return t.contains(title.toLowerCase()) ||
+                  a.contains(author.toLowerCase());
             })
             .toList();
       }
+      if (!mounted) return;
       setState(() => _results = res);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Search failed: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Search failed: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
-      setState(() => _loadingSearch = false);
+      if (mounted) setState(() => _loadingSearch = false);
     }
   }
 
@@ -165,15 +191,19 @@ class _BookAdminPageState extends State<BookAdminPage> {
           })
           .where((data) => (data['retired'] as bool?) != true)
           .toList();
+      if (!mounted) return;
       setState(() => _results = res);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Load failed: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Load failed: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
-      setState(() => _loadingSearch = false);
+      if (mounted) setState(() => _loadingSearch = false);
     }
   }
 
@@ -186,10 +216,16 @@ class _BookAdminPageState extends State<BookAdminPage> {
       _coverCtrl.text = (book['coverUrl'] ?? '').toString();
       _descCtrl.text = (book['description'] ?? '').toString();
       _publishedCtrl.text = (book['publishedDate'] ?? '').toString();
-      _pageCountCtrl.text = book['pageCount'] != null ? book['pageCount'].toString() : '';
+      _pageCountCtrl.text = book['pageCount'] != null
+          ? book['pageCount'].toString()
+          : '';
       final genreValue = (book['genre'] ?? '').toString();
-      _selectedGenre = _predefinedGenres.contains(genreValue) ? genreValue : null;
-      _genreCtrl.text = _predefinedGenres.contains(genreValue) ? '' : genreValue;
+      _selectedGenre = _predefinedGenres.contains(genreValue)
+          ? genreValue
+          : null;
+      _genreCtrl.text = _predefinedGenres.contains(genreValue)
+          ? ''
+          : genreValue;
       final cats = book['categories'];
       if (cats is List) {
         _categoriesCtrl.text = cats.join(', ');
@@ -208,7 +244,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
   Future<void> _save() async {
     if (_selectedLibraryId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No assigned library. Librarian account required.'), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text('No assigned library. Librarian account required.'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -217,7 +256,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
     final author = _authorCtrl.text.trim();
     if (title.isEmpty || author.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Title and author are required'), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text('Title and author are required'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -233,7 +275,9 @@ class _BookAdminPageState extends State<BookAdminPage> {
     final bookData = {
       'title': title,
       'author': author,
-      'coverUrl': _coverCtrl.text.trim().isEmpty ? null : _coverCtrl.text.trim(),
+      'coverUrl': _coverCtrl.text.trim().isEmpty
+          ? null
+          : _coverCtrl.text.trim(),
       'description': _descCtrl.text.trim(),
       'publishedDate': _publishedCtrl.text.trim(),
       'pageCount': pageCount,
@@ -244,7 +288,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
 
     setState(() => _saving = true);
     try {
-      final bookId = await BookService.upsertBook(bookId: _selectedBookId, bookData: bookData);
+      final bookId = await BookService.upsertBook(
+        bookId: _selectedBookId,
+        bookData: bookData,
+      );
 
       final copies = int.tryParse(_copiesCtrl.text.trim()) ?? 0;
       if (copies > 0) {
@@ -258,17 +305,25 @@ class _BookAdminPageState extends State<BookAdminPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Book saved${copies > 0 ? ' and $copies copies added' : ''}'), backgroundColor: Colors.green),
+          SnackBar(
+            content: Text(
+              'Book saved${copies > 0 ? ' and $copies copies added' : ''}',
+            ),
+            backgroundColor: Colors.green,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Save failed: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
-      setState(() => _saving = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -290,12 +345,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add / Edit Book'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+    final body = SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: ResponsiveFormContainer(
+        maxWidth: 760,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -339,7 +392,11 @@ class _BookAdminPageState extends State<BookAdminPage> {
                 ElevatedButton.icon(
                   onPressed: _loadingSearch ? null : _search,
                   icon: _loadingSearch
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
                       : const Icon(Icons.search),
                   label: const Text('Search'),
                 ),
@@ -350,7 +407,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Results', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Results',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 8),
                   ..._results.map((book) {
                     final title = (book['title'] ?? '').toString();
@@ -358,7 +418,9 @@ class _BookAdminPageState extends State<BookAdminPage> {
                     return Card(
                       child: ListTile(
                         title: Text(title.isEmpty ? 'Untitled' : title),
-                        subtitle: Text(author.isEmpty ? 'Unknown author' : author),
+                        subtitle: Text(
+                          author.isEmpty ? 'Unknown author' : author,
+                        ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _loadIntoForm(book, existing: !_useGoogle),
                       ),
@@ -367,7 +429,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
                   const Divider(height: 24),
                 ],
               ),
-            const Text('Book details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'Book details',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 8),
             TextField(
               controller: _titleCtrl,
@@ -405,10 +470,12 @@ class _BookAdminPageState extends State<BookAdminPage> {
                   value: null,
                   child: Text('Select a genre...'),
                 ),
-                ..._predefinedGenres.map((genre) => DropdownMenuItem<String>(
-                  value: genre,
-                  child: Text(genre),
-                )),
+                ..._predefinedGenres.map(
+                  (genre) => DropdownMenuItem<String>(
+                    value: genre,
+                    child: Text(genre),
+                  ),
+                ),
               ],
               onChanged: (v) => setState(() {
                 _selectedGenre = v;
@@ -416,7 +483,10 @@ class _BookAdminPageState extends State<BookAdminPage> {
               }),
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
               ),
             ),
             if (_selectedGenre == null)
@@ -432,7 +502,9 @@ class _BookAdminPageState extends State<BookAdminPage> {
             const SizedBox(height: 12),
             TextField(
               controller: _categoriesCtrl,
-              decoration: const InputDecoration(labelText: 'Categories (comma separated)'),
+              decoration: const InputDecoration(
+                labelText: 'Categories (comma separated)',
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -482,14 +554,29 @@ class _BookAdminPageState extends State<BookAdminPage> {
               child: ElevatedButton.icon(
                 onPressed: _saving ? null : _save,
                 icon: _saving
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     : const Icon(Icons.save),
-                label: Text(_selectedBookId == null ? 'Create and add copies' : 'Save changes'),
+                label: Text(
+                  _selectedBookId == null
+                      ? 'Create and add copies'
+                      : 'Save changes',
+                ),
               ),
             ),
           ],
         ),
       ),
+    );
+
+    if (widget.embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add / Edit Book')),
+      body: body,
     );
   }
 }

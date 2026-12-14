@@ -4,12 +4,21 @@ import 'package:flutter/material.dart';
 
 import '../services/book_service.dart';
 import '../services/rental_service.dart';
+import '../widgets/book_cover.dart';
+import '../widgets/responsive_shell.dart';
 import 'book_overview_page.dart';
 
 class RecommendationsPage extends StatefulWidget {
-  const RecommendationsPage({super.key, required this.userId});
+  const RecommendationsPage({
+    super.key,
+    required this.userId,
+    this.embedded = false,
+  });
 
   final String userId;
+
+  /// True when shown inside ResponsiveShell, which supplies the app bar.
+  final bool embedded;
 
   @override
   State<RecommendationsPage> createState() => _RecommendationsPageState();
@@ -26,9 +35,14 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
 
   Future<_RecommendationsResult> _loadRecommendations() async {
     try {
-      final rentals = await RentalService.fetchUserRentalHistory(widget.userId, limit: 50);
+      final rentals = await RentalService.fetchUserRentalHistory(
+        widget.userId,
+        limit: 50,
+      );
       if (rentals.isEmpty) {
-        return const _RecommendationsResult(message: 'No rental history yet to base recommendations on.');
+        return const _RecommendationsResult(
+          message: 'No rental history yet to base recommendations on.',
+        );
       }
 
       // Collect genre counts from rented books.
@@ -44,13 +58,14 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       }
 
       if (genreCounts.isEmpty) {
-        return const _RecommendationsResult(message: 'No genres found on your rented books yet.');
+        return const _RecommendationsResult(
+          message: 'No genres found on your rented books yet.',
+        );
       }
 
       // Pick top 3 genres by frequency.
-      final topGenres = genreCounts.entries
-          .toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
+      final topGenres = genreCounts.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
       final selectedGenres = topGenres.take(3).map((e) => e.key).toList();
 
       // Fetch books for each genre and shuffle.
@@ -67,7 +82,9 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       }
 
       if (recommendations.isEmpty) {
-        return const _RecommendationsResult(message: 'No recommendations found yet.');
+        return const _RecommendationsResult(
+          message: 'No recommendations found yet.',
+        );
       }
 
       // Shuffle and trim to a reasonable size.
@@ -76,7 +93,9 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
 
       return _RecommendationsResult(books: trimmed, genresUsed: selectedGenres);
     } catch (e) {
-      return _RecommendationsResult(message: 'Error loading recommendations: $e');
+      return _RecommendationsResult(
+        message: 'Error loading recommendations: $e',
+      );
     }
   }
 
@@ -89,9 +108,9 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Recommended for You')),
-      body: RefreshIndicator(
+    final body = ResponsiveFormContainer(
+      maxWidth: 760,
+      child: RefreshIndicator(
         onRefresh: _refresh,
         child: FutureBuilder<_RecommendationsResult>(
           future: _future,
@@ -140,7 +159,8 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => BookOverviewPage(bookData: book),
+                          builder: (context) =>
+                              BookOverviewPage(bookData: book),
                         ),
                       );
                     },
@@ -151,6 +171,13 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           },
         ),
       ),
+    );
+
+    if (widget.embedded) return body;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Recommended for You')),
+      body: body,
     );
   }
 }
@@ -170,21 +197,12 @@ class _Cover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasUrl = url.isNotEmpty;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 52,
-        height: 72,
-        color: Colors.grey.shade200,
-        child: hasUrl
-            ? Image.network(
-                url.replaceFirst('http://', 'https://'),
-                fit: BoxFit.cover,
-                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-                errorBuilder: (context, error, stackTrace) => const Icon(Icons.book, size: 32),
-              )
-            : const Icon(Icons.book, size: 32),
+    return SizedBox(
+      width: 52,
+      height: 72,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: BookCover(url: url, iconSize: 32),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../auth.dart';
+import '../widgets/responsive_shell.dart';
 import 'forgot_password_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -50,7 +51,11 @@ class _MyWidgetState extends State<LoginPage> {
     return const Text('Login');
   }
 
-  Widget _entryField(String title, TextEditingController controller, {bool isPassword = false}) {
+  Widget _entryField(
+    String title,
+    TextEditingController controller, {
+    bool isPassword = false,
+  }) {
     return TextField(
       controller: controller,
       obscureText: isPassword && !_passwordVisible,
@@ -58,8 +63,11 @@ class _MyWidgetState extends State<LoginPage> {
         labelText: title,
         suffixIcon: isPassword
             ? IconButton(
-                icon: Icon(_passwordVisible ? Icons.visibility : Icons.visibility_off),
-                onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+                icon: Icon(
+                  _passwordVisible ? Icons.visibility : Icons.visibility_off,
+                ),
+                onPressed: () =>
+                    setState(() => _passwordVisible = !_passwordVisible),
               )
             : null,
       ),
@@ -67,7 +75,10 @@ class _MyWidgetState extends State<LoginPage> {
   }
 
   Widget _errorMessage() {
-    return Text(errorMessage == '' ? '' : 'Humm ? $errorMessage');
+    return Text(
+      errorMessage == '' ? '' : 'Error: $errorMessage',
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    );
   }
 
   Widget _submitButton() {
@@ -86,7 +97,7 @@ class _MyWidgetState extends State<LoginPage> {
           isLogin = !isLogin;
         });
       },
-      child: Text(isLogin ? 'Create a new account' : 'Login insted'),
+      child: Text(isLogin ? 'Create a new account' : 'Log in instead'),
     );
   }
 
@@ -97,7 +108,8 @@ class _MyWidgetState extends State<LoginPage> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (context) => const ForgotPasswordPage()),
+                  builder: (context) => const ForgotPasswordPage(),
+                ),
               );
             },
             child: const Text('Forgot password?'),
@@ -116,21 +128,21 @@ class _MyWidgetState extends State<LoginPage> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Container(
-        height: double.infinity,
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            _entryField('email', _controllerEmail),
-            _entryField('password', _controllerPaswword, isPassword: true),
-            _errorMessage(),
-            _submitButton(),
-            _forgotPasswordButton(),
-            _loginOrRegisterButton(),
-          ],
+      body: ResponsiveFormContainer(
+        maxWidth: 520,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _entryField('email', _controllerEmail),
+              _entryField('password', _controllerPaswword, isPassword: true),
+              _errorMessage(),
+              _submitButton(),
+              _forgotPasswordButton(),
+              _loginOrRegisterButton(),
+            ],
+          ),
         ),
       ),
     );
