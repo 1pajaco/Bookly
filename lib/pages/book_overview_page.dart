@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../auth.dart';
 import '../services/rental_service.dart';
+import '../services/review_service.dart';
 import '../services/library_service.dart';
 import '../services/librarian_service.dart';
 import '../widgets/book_cover.dart';
@@ -27,6 +28,10 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
   List<Map<String, dynamic>> _librariesHolding = [];
   bool _isLibrarian = false;
 
+  List<ReviewItemMock>? _reviews;
+  bool _reviewsLoading = true;
+  bool _reviewsFailed = false;
+
   // Keeps posted reviews and typed text when the layout changes on resize.
   final GlobalKey _reviewsKey = GlobalKey();
 
@@ -38,6 +43,26 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
     _checkLibrarian();
     _checkIfAlreadyRented();
     _loadStock();
+    _loadReviews();
+  }
+
+  Future<void> _loadReviews() async {
+    try {
+      final reviews = await ReviewService.getReviewsForBook(_bookId);
+      if (!mounted) return;
+      setState(() {
+        _reviews = reviews.map(ReviewItemMock.fromReview).toList();
+        _reviewsLoading = false;
+        _reviewsFailed = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _reviews = [];
+        _reviewsLoading = false;
+        _reviewsFailed = true;
+      });
+    }
   }
 
   Future<void> _checkLibrarian() async {
@@ -182,8 +207,19 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
     if (rentalId != null) _loadStock();
   }
 
-  // TODO(backend): save to reviews/{uid}_{bookId}. Throw on failure.
-  Future<void> _submitReview(int rating, String comment) async {}
+  Future<void> _submitReview(int rating, String comment) async {
+    final user = Auth().currentUser;
+    if (user == null) {
+      throw StateError('You must be signed in to post a review.');
+    }
+    await ReviewService.saveReview(
+      userId: user.uid,
+      bookId: _bookId,
+      rating: rating,
+      text: comment,
+      userDisplayName: user.email?.split('@').first ?? 'Reader',
+    );
+  }
 
   // TODO(backend): create or delete reviews/{reviewId}/likes/{uid}.
   Future<void> _toggleLike(String reviewId, bool liked) async {}
@@ -464,16 +500,37 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
   }
 
   Widget _buildReviews() {
+    if (_reviewsLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     final user = Auth().currentUser;
-    return ReviewSection(
-      key: _reviewsKey,
-      bookId: _bookId,
-      canReview: user != null,
-      canLike: user != null,
-      currentUserId: user?.uid,
-      currentUsername: user?.email?.split('@').first ?? 'Reader',
-      onSubmitReview: _submitReview,
-      onToggleLike: _toggleLike,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_reviewsFailed)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Could not load reviews. Check your connection.',
+              style: TextStyle(color: Colors.orange),
+            ),
+          ),
+        ReviewSection(
+          key: _reviewsKey,
+          bookId: _bookId,
+          reviews: _reviews ?? const [],
+          canReview: user != null,
+          canLike: user != null,
+          currentUserId: user?.uid,
+          currentUsername: user?.email?.split('@').first ?? 'Reader',
+          onSubmitReview: _submitReview,
+          onToggleLike: _toggleLike,
+        ),
+      ],
     );
   }
 }

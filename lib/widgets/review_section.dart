@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../models/review.dart';
+
 class ReviewItemMock {
   final String id;
   final String userId;
@@ -22,6 +24,16 @@ class ReviewItemMock {
     this.likesCount = 0,
     this.isLikedByMe = false,
   });
+
+  factory ReviewItemMock.fromReview(Review r) => ReviewItemMock(
+    id: r.id ?? Review.docId(r.userId, r.bookId),
+    userId: r.userId,
+    userDisplayName: r.userDisplayName ?? 'Reader',
+    rating: r.rating,
+    text: r.text,
+    createdAt: r.createdAt ?? DateTime.now(),
+    updatedAt: r.updatedAt,
+  );
 }
 
 List<ReviewItemMock> mockReviews(String bookId) => [
