@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../auth.dart';
+import '../models/review.dart';
 import '../services/rental_service.dart';
 import '../services/library_service.dart';
 import '../services/librarian_service.dart';
+import '../services/review_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/rating_badge.dart';
 import '../widgets/responsive_shell.dart';
@@ -26,6 +30,9 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
   List<Map<String, dynamic>> _librariesWithStock = [];
   List<Map<String, dynamic>> _librariesHolding = [];
   bool _isLibrarian = false;
+  List<Review>? _reviews; // null while loading
+  bool _reviewsFailed = false;
+  StreamSubscription<List<Review>>? _reviewsSub;
 
   // Keeps posted reviews and typed text when the layout changes on resize.
   final GlobalKey _reviewsKey = GlobalKey();
@@ -38,6 +45,22 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
     _checkLibrarian();
     _checkIfAlreadyRented();
     _loadStock();
+    _reviewsSub = ReviewService.reviewsForBook(_bookId).listen(
+      (reviews) => setState(() {
+        _reviews = reviews;
+        _reviewsFailed = false;
+      }),
+      onError: (Object e) {
+        print('Error loading reviews: $e');
+        setState(() => _reviewsFailed = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _reviewsSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _checkLibrarian() async {
@@ -182,8 +205,25 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
     if (rentalId != null) _loadStock();
   }
 
-  // TODO(backend): save to reviews/{uid}_{bookId}. Throw on failure.
-  Future<void> _submitReview(int rating, String comment) async {}
+  /// Throws on failure, so that ReviewSection can tell the user.
+  Future<void> _submitReview(int rating, String comment) async {
+    final user = Auth().currentUser;
+    if (user == null) throw StateError('Not logged in');
+    try {
+      await ReviewService.saveReview(
+        userId: user.uid,
+        userDisplayName: _usernameOf(user.email),
+        bookId: _bookId,
+        rating: rating,
+        text: comment,
+      );
+    } catch (e) {
+      print('Error saving review: $e');
+      rethrow;
+    }
+  }
+
+  String _usernameOf(String? email) => email?.split('@').first ?? 'Reader';
 
   // TODO(backend): create or delete reviews/{reviewId}/likes/{uid}.
   Future<void> _toggleLike(String reviewId, bool liked) async {}
@@ -465,13 +505,20 @@ class _BookOverviewPageState extends State<BookOverviewPage> {
 
   Widget _buildReviews() {
     final user = Auth().currentUser;
+    final reviews = _reviews;
+    if (reviews == null) {
+      return _reviewsFailed
+          ? const Text('Could not load reviews. Check your connection.')
+          : const Center(child: CircularProgressIndicator());
+    }
     return ReviewSection(
       key: _reviewsKey,
       bookId: _bookId,
       canReview: user != null,
       canLike: user != null,
       currentUserId: user?.uid,
-      currentUsername: user?.email?.split('@').first ?? 'Reader',
+      currentUsername: _usernameOf(user?.email),
+      reviews: reviews,
       onSubmitReview: _submitReview,
       onToggleLike: _toggleLike,
     );

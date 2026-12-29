@@ -1,8 +1,8 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
+import '../models/rental.dart';
 import '../services/book_service.dart';
+import '../services/recommendation_service.dart';
 import '../services/rental_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/responsive_shell.dart';
@@ -33,70 +33,77 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     _future = _loadRecommendations();
   }
 
+  /// Tries the KNN list first, then the user's genres, then popular books.
   Future<_RecommendationsResult> _loadRecommendations() async {
-    try {
-      final rentals = await RentalService.fetchUserRentalHistory(
-        widget.userId,
-        limit: 50,
-      );
-      if (rentals.isEmpty) {
-        return const _RecommendationsResult(
-          message: 'No rental history yet to base recommendations on.',
-        );
+    var failed = false;
+
+    // A source that fails must not stop the next one from being tried.
+    Future<List<T>> attempt<T>(Future<List<T>> Function() load) async {
+      try {
+        return await load();
+      } catch (e) {
+        print('Error loading recommendations: $e');
+        failed = true;
+        return [];
       }
-
-      // Collect genre counts from rented books.
-      final genreCounts = <String, int>{};
-      final rentedBookIds = <String>{};
-      for (final rental in rentals) {
-        rentedBookIds.add(rental.bookId);
-        final book = await BookService.getBook(rental.bookId);
-        final genre = (book?['genre'] as String?)?.trim();
-        if (genre != null && genre.isNotEmpty) {
-          genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
-        }
-      }
-
-      if (genreCounts.isEmpty) {
-        return const _RecommendationsResult(
-          message: 'No genres found on your rented books yet.',
-        );
-      }
-
-      // Pick top 3 genres by frequency.
-      final topGenres = genreCounts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      final selectedGenres = topGenres.take(3).map((e) => e.key).toList();
-
-      // Fetch books for each genre and shuffle.
-      final rand = Random();
-      final recommendations = <Map<String, dynamic>>[];
-      for (final genre in selectedGenres) {
-        final books = await BookService.getBooksByGenre(genre, limit: 25);
-        books.shuffle(rand);
-        for (final book in books) {
-          if (!rentedBookIds.contains(book['id'])) {
-            recommendations.add(book);
-          }
-        }
-      }
-
-      if (recommendations.isEmpty) {
-        return const _RecommendationsResult(
-          message: 'No recommendations found yet.',
-        );
-      }
-
-      // Shuffle and trim to a reasonable size.
-      recommendations.shuffle(rand);
-      final trimmed = recommendations.take(15).toList();
-
-      return _RecommendationsResult(books: trimmed, genresUsed: selectedGenres);
-    } catch (e) {
-      return _RecommendationsResult(
-        message: 'Error loading recommendations: $e',
-      );
     }
+
+    final rentals = await attempt(
+      () => RentalService.fetchUserRentalHistory(widget.userId, limit: 50),
+    );
+    final rentedBookIds = {for (final rental in rentals) rental.bookId};
+
+    final sources = <String, Future<List<Map<String, dynamic>>> Function()>{
+      'Liked by readers with similar taste': () async =>
+          BookService.getBooksByIds(
+            await RecommendationService.forUser(widget.userId),
+          ),
+      'Based on the genres you rent': () => _booksFromRentedGenres(rentals),
+      'Popular with readers': () async =>
+          BookService.getBooksByIds(await RecommendationService.popular()),
+    };
+
+    for (final MapEntry(key: reason, value: load) in sources.entries) {
+      final books = (await attempt(load))
+          .where(
+            (book) =>
+                book['retired'] != true && !rentedBookIds.contains(book['id']),
+          )
+          .take(15)
+          .toList();
+      if (books.isNotEmpty) {
+        return _RecommendationsResult(books: books, reason: reason);
+      }
+    }
+
+    return _RecommendationsResult(
+      message: failed
+          ? 'Could not load recommendations. Check your connection.'
+          : 'No recommendations yet. Rate a few books to get some.',
+    );
+  }
+
+  /// A random mix from the three genres the user rents most.
+  Future<List<Map<String, dynamic>>> _booksFromRentedGenres(
+    List<Rental> rentals,
+  ) async {
+    final genreCounts = <String, int>{};
+    for (final rental in rentals) {
+      final book = await BookService.getBook(rental.bookId);
+      final genre = (book?['genre'] as String?)?.trim();
+      if (genre != null && genre.isNotEmpty) {
+        genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
+      }
+    }
+
+    final topGenres = genreCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final books = <Map<String, dynamic>>[];
+    for (final genre in topGenres.take(3)) {
+      books.addAll(await BookService.getBooksByGenre(genre.key, limit: 25));
+    }
+    return books..shuffle();
   }
 
   Future<void> _refresh() async {
@@ -135,10 +142,16 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
 
             return ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: result.books!.length,
+              itemCount: result.books!.length + 1,
               separatorBuilder: (context, index) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final book = result.books![index];
+                if (index == 0) {
+                  return Text(
+                    result.reason ?? '',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  );
+                }
+                final book = result.books![index - 1];
                 final title = (book['title'] ?? '') as String;
                 final author = (book['author'] ?? '') as String;
                 final genre = (book['genre'] ?? '') as String;
@@ -183,11 +196,13 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
 }
 
 class _RecommendationsResult {
-  const _RecommendationsResult({this.books, this.message, this.genresUsed});
+  const _RecommendationsResult({this.books, this.message, this.reason});
 
   final List<Map<String, dynamic>>? books;
   final String? message;
-  final List<String>? genresUsed;
+
+  /// Why these books, shown above the list.
+  final String? reason;
 }
 
 class _Cover extends StatelessWidget {

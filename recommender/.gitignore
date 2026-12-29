@@ -1,0 +1,7 @@
+# The dataset is downloaded again when needed.
+data/
+.venv/
+__pycache__/
+.pytest_cache/
+# Service account keys must never be committed.
+*.json

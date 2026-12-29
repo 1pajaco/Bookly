@@ -1,54 +1,6 @@
 import 'package:flutter/material.dart';
 
-class ReviewItemMock {
-  final String id;
-  final String userId;
-  final String userDisplayName;
-  final int rating;
-  final String? text;
-  final DateTime createdAt;
-  final DateTime? updatedAt;
-  int likesCount;
-  bool isLikedByMe;
-
-  ReviewItemMock({
-    required this.id,
-    required this.userId,
-    required this.userDisplayName,
-    required this.rating,
-    this.text,
-    required this.createdAt,
-    this.updatedAt,
-    this.likesCount = 0,
-    this.isLikedByMe = false,
-  });
-}
-
-List<ReviewItemMock> mockReviews(String bookId) => [
-  ReviewItemMock(
-    id: 'u1_$bookId',
-    userId: 'u1',
-    userDisplayName: 'ana.k',
-    rating: 5,
-    text:
-        'Incredible pacing and world-building. Picked it up at the central '
-        'library and finished it in two days.',
-    createdAt: DateTime.now().subtract(const Duration(days: 3)),
-    likesCount: 12,
-    isLikedByMe: true,
-  ),
-  ReviewItemMock(
-    id: 'u2_$bookId',
-    userId: 'u2',
-    userDisplayName: 'marko_reads',
-    rating: 4,
-    text:
-        'Great read overall, though the middle chapters slow down slightly '
-        'before the finale.',
-    createdAt: DateTime.now().subtract(const Duration(days: 9)),
-    likesCount: 5,
-  ),
-];
+import '../models/review.dart';
 
 /// Star rating summary, review composer/editor, and review list for one book.
 ///
@@ -64,7 +16,7 @@ class ReviewSection extends StatefulWidget {
   final String currentUsername;
   final String? currentUserId;
   final String cannotReviewMessage;
-  final List<ReviewItemMock>? reviews;
+  final List<Review> reviews;
   final Future<void> Function(int rating, String comment)? onSubmitReview;
   final Future<void> Function(String reviewId, bool liked)? onToggleLike;
 
@@ -76,7 +28,7 @@ class ReviewSection extends StatefulWidget {
     this.currentUserId,
     this.canLike = true,
     this.cannotReviewMessage = 'Log in to write a review.',
-    this.reviews,
+    required this.reviews,
     this.onSubmitReview,
     this.onToggleLike,
   });
@@ -92,9 +44,7 @@ class _ReviewSectionState extends State<ReviewSection> {
   int _selectedRating = 5;
   bool _submitting = false;
 
-  late List<ReviewItemMock> _reviews = List.of(
-    widget.reviews ?? mockReviews(widget.bookId),
-  );
+  late List<Review> _reviews = List.of(widget.reviews);
 
   @override
   void initState() {
@@ -105,9 +55,17 @@ class _ReviewSectionState extends State<ReviewSection> {
   @override
   void didUpdateWidget(ReviewSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.bookId != oldWidget.bookId ||
-        !identical(widget.reviews, oldWidget.reviews)) {
-      _reviews = List.of(widget.reviews ?? mockReviews(widget.bookId));
+    final bookChanged = widget.bookId != oldWidget.bookId;
+    if (!bookChanged && identical(widget.reviews, oldWidget.reviews)) return;
+
+    final before = _ownReview;
+    _reviews = List.of(widget.reviews);
+    final after = _ownReview;
+    // Someone else's new review must not wipe what this user is typing.
+    if (bookChanged ||
+        before?.id != after?.id ||
+        before?.rating != after?.rating ||
+        before?.text != after?.text) {
       _syncComposerWithExistingReview();
     }
   }
@@ -120,6 +78,9 @@ class _ReviewSectionState extends State<ReviewSection> {
   });
 
   bool get _hasReviewed => _existingReviewIndex != -1;
+
+  Review? get _ownReview =>
+      _hasReviewed ? _reviews[_existingReviewIndex] : null;
 
   void _syncComposerWithExistingReview() {
     final idx = _existingReviewIndex;
@@ -154,36 +115,7 @@ class _ReviewSectionState extends State<ReviewSection> {
     try {
       await widget.onSubmitReview?.call(rating, text);
       if (!mounted) return;
-      setState(() {
-        final idx = _existingReviewIndex;
-        final uid = widget.currentUserId ?? widget.currentUsername;
-        if (idx != -1) {
-          final prev = _reviews[idx];
-          _reviews[idx] = ReviewItemMock(
-            id: prev.id,
-            userId: prev.userId,
-            userDisplayName: widget.currentUsername,
-            rating: rating,
-            text: text.isEmpty ? null : text,
-            createdAt: prev.createdAt,
-            updatedAt: DateTime.now(),
-            likesCount: prev.likesCount,
-            isLikedByMe: prev.isLikedByMe,
-          );
-        } else {
-          _reviews.insert(
-            0,
-            ReviewItemMock(
-              id: '${uid}_${widget.bookId}',
-              userId: uid,
-              userDisplayName: widget.currentUsername,
-              rating: rating,
-              text: text.isEmpty ? null : text,
-              createdAt: DateTime.now(),
-            ),
-          );
-        }
-      });
+      // The saved review comes back through widget.reviews.
       _showMessage(isEdit ? 'Review updated.' : 'Review posted.');
     } catch (_) {
       if (!mounted) return;
@@ -193,7 +125,7 @@ class _ReviewSectionState extends State<ReviewSection> {
     }
   }
 
-  Future<void> _toggleLike(ReviewItemMock review) async {
+  Future<void> _toggleLike(Review review) async {
     void flip() {
       review.isLikedByMe = !review.isLikedByMe;
       review.likesCount += review.isLikedByMe ? 1 : -1;
@@ -382,7 +314,7 @@ class _ReviewSectionState extends State<ReviewSection> {
     );
   }
 
-  Widget _buildReview(ThemeData theme, ReviewItemMock review) {
+  Widget _buildReview(ThemeData theme, Review review) {
     final date = review.updatedAt ?? review.createdAt;
     final dateText =
         '${date.year}-${date.month.toString().padLeft(2, '0')}-'

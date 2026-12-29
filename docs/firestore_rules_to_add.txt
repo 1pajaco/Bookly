@@ -1,0 +1,33 @@
+// Add these blocks inside `match /databases/{database}/documents { ... }` of
+// the rules in the Firebase console. Do NOT replace the existing rules.
+// Try them in the console's Rules Playground first: they have not been run yet.
+
+match /reviews/{reviewId} {
+  // Guests can open book pages, so reviews are public like the catalogue.
+  allow read: if true;
+  allow create, update: if request.auth != null
+    && reviewId == request.auth.uid + '_' + request.resource.data.bookId
+    && request.resource.data.userId == request.auth.uid
+    && request.resource.data.rating is int
+    && request.resource.data.rating >= 1
+    && request.resource.data.rating <= 5;
+  allow delete: if request.auth != null
+    && resource.data.userId == request.auth.uid;
+}
+
+match /recommendations/{docId} {
+  // Only the Python job writes here; its admin key skips these rules.
+  allow get: if request.auth != null
+    && (docId == request.auth.uid || docId == 'popular');
+}
+
+match /books/{bookId} {
+  // Lets a reader's review update the average, and nothing else on the book.
+  allow update: if request.auth != null
+    && request.resource.data.diff(resource.data).affectedKeys()
+         .hasOnly(['ratingAvg', 'ratingCount'])
+    && request.resource.data.ratingAvg >= 1
+    && request.resource.data.ratingAvg <= 5
+    && (request.resource.data.ratingCount - resource.data.get('ratingCount', 0)) in [0, 1]
+    && existsAfter(/databases/$(database)/documents/reviews/$(request.auth.uid + '_' + bookId));
+}

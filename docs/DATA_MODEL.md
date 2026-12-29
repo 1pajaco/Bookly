@@ -64,6 +64,7 @@ sign-up transaction. Decide before B2 starts; it changes the sign-up flow.
 | `categories`   | string[]? | Live   | Raw Google Books categories               |
 | `googleBooksId`| string?   | Live   | Source volume id; used for de-duplication |
 | `retired`      | bool?     | Live   | `true` when no copies remain in any library |
+| `datasetBookId`| number?   | Live   | Optional goodbooks-10k book id. `recommender/` matches books by title and author, so it is only needed when that fails |
 | `titleLower`   | string    | Agreed | Prefix search; write on create/update     |
 | `authorLower`  | string?   | Agreed | Prefix search by author                   |
 | `rentalCount`  | number?   | Agreed | B4 popularity/trending; increment on rent |
@@ -147,6 +148,18 @@ Keep `available` in sync until all readers have moved to `copyStatus`.
 | `libraryId`   | string     | Migration | Required for new rentals (library pickup is the point); optional retained only for legacy mobile records |
 | `copyId`      | string     | Migration | Required for new rentals; optional only for legacy records |
 
+### `reviews` — see B4 below (live; likes are not stored yet)
+
+### `recommendations` — doc ID = Auth `uid`, or `popular`
+
+Written only by `recommender/run_job.py` (user-based KNN); the app only reads.
+`popular` is the fallback for users without their own list.
+
+| Field       | Type      | Status | Notes                                     |
+|-------------|-----------|--------|-------------------------------------------|
+| `books`     | map[]     | Live   | `{ bookId, score }`, best first; `score` is the predicted rating (1–5), `null` in `popular`. Empty when the user has too few ratings |
+| `updatedAt` | Timestamp | Live   | When the job last ran                     |
+
 ---
 
 ## Reserved collections (pre-agreed, not yet built)
@@ -228,6 +241,8 @@ Firestore prompts for a composite index the first time each query runs:
   and `fromUserId`/`toUserId` must match those halves. Allow the
   `declined → pending` re-request transition and let an owner delete their own
   accepted/declined doc.
+- `recommendations`: a user may read only their own document and `popular`; no
+  client writes. Ready-made rules: `docs/firestore_rules_to_add.txt`.
 - `users`: self-write own profile; `usernameLower`/`displayName` world-readable,
   `email` not exposed to search.
 - `copies` and the `libraries/{lib}/books/{bookId}` counters: written only

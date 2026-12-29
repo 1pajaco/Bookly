@@ -183,6 +183,28 @@ class BookService {
     };
   }
 
+  /// Get several books at once, in the order of [bookIds]. Missing ones are
+  /// left out.
+  static Future<List<Map<String, dynamic>>> getBooksByIds(
+    List<String> bookIds,
+  ) async {
+    const maxPerQuery = 30; // Firestore's limit for whereIn
+    final byId = <String, Map<String, dynamic>>{};
+    for (var start = 0; start < bookIds.length; start += maxPerQuery) {
+      final snapshot = await _firestore
+          .collection('books')
+          .where(
+            FieldPath.documentId,
+            whereIn: bookIds.skip(start).take(maxPerQuery).toList(),
+          )
+          .get();
+      for (final doc in snapshot.docs) {
+        byId[doc.id] = {...doc.data(), 'id': doc.id};
+      }
+    }
+    return [for (final id in bookIds) ?byId[id]];
+  }
+
   /// Fetch books for a given genre. Returns raw maps with `id` included.
   static Future<List<Map<String, dynamic>>> getBooksByGenre(String genre, {int limit = 20}) async {
     final snapshot = await _firestore
