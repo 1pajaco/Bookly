@@ -8,16 +8,30 @@ import '../auth.dart';
 import '../models/rental.dart';
 import '../services/rental_service.dart';
 import '../services/librarian_service.dart';
+import '../services/user_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/responsive_shell.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, this.showBack = true, this.embedded = false});
+  const ProfilePage({
+    super.key,
+    this.showBack = true,
+    this.embedded = false,
+    this.shareActivityLoader,
+    this.onShareActivityChanged,
+  });
 
   final bool showBack;
 
   /// True when shown inside ResponsiveShell, which supplies the app bar.
   final bool embedded;
+
+  /// Optional override for loading the user's `shareActivity` preference.
+  final Future<bool> Function(String uid)? shareActivityLoader;
+
+  /// Optional override for saving the user's `shareActivity` preference.
+  final Future<void> Function(String uid, bool shareActivity)?
+  onShareActivityChanged;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -27,6 +41,9 @@ class _ProfilePageState extends State<ProfilePage> {
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
   bool _isOffline = false;
+  bool _shareActivity = true;
+  bool _shareActivityLoaded = false;
+  bool _savingPrivacy = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
   // Created once, so selecting a calendar day does not reload everything.
@@ -46,7 +63,59 @@ class _ProfilePageState extends State<ProfilePage> {
     _rentals = user != null
         ? RentalService.getUserRentals(user.uid)
         : const Stream.empty();
+    _loadShareActivity(user?.uid);
     _listenConnectivity();
+  }
+
+  Future<void> _loadShareActivity(String? uid) async {
+    if (uid == null) {
+      _shareActivityLoaded = true;
+      return;
+    }
+    try {
+      final loader = widget.shareActivityLoader ?? UserService.getShareActivity;
+      final value = await loader(uid);
+      if (!mounted) return;
+      setState(() {
+        _shareActivity = value;
+        _shareActivityLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _shareActivityLoaded = true);
+    }
+  }
+
+  Future<void> _toggleShareActivity(bool nextValue) async {
+    final uid = Auth().currentUser?.uid;
+    if (uid == null || _savingPrivacy) return;
+
+    final previous = _shareActivity;
+    setState(() {
+      _shareActivity = nextValue;
+      _savingPrivacy = true;
+    });
+
+    try {
+      if (widget.onShareActivityChanged != null) {
+        await widget.onShareActivityChanged!(uid, nextValue);
+      } else {
+        await UserService.setShareActivity(uid: uid, shareActivity: nextValue);
+      }
+      if (!mounted) return;
+      setState(() => _savingPrivacy = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _shareActivity = previous;
+        _savingPrivacy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not update privacy setting. Try again.'),
+        ),
+      );
+    }
   }
 
   Future<void> _listenConnectivity() async {
@@ -123,8 +192,13 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 20),
             if (libId != null)
               _buildLibraryCard(libId)
-            else
+            else ...[
+              if (Auth().currentUser != null) ...[
+                _buildPrivacyCard(),
+                const SizedBox(height: 20),
+              ],
               _buildRentalsAndCalendar(),
+            ],
           ],
         );
       },
@@ -207,6 +281,31 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPrivacyCard() {
+    final scheme = Theme.of(context).colorScheme;
+    return _panel(
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          'Share reading activity',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          'Hide your borrowed books and reviews from friends. Recommendations still work.',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+        ),
+        secondary: Icon(
+          _shareActivity ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          color: scheme.primary,
+        ),
+        value: _shareActivity,
+        onChanged: (!_shareActivityLoaded || _savingPrivacy)
+            ? null
+            : _toggleShareActivity,
       ),
     );
   }

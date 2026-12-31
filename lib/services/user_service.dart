@@ -9,6 +9,7 @@ class UserService {
   static Future<void> createUser({
     required String uid,
     required String email,
+    String? displayName,
   }) async {
     try {
       final user = UserModel(
@@ -17,6 +18,8 @@ class UserService {
         createdAt: DateTime.now(),
         role: 'user', // Default role for all new users
         libraryId: null,
+        displayName: displayName,
+        shareActivity: true,
       );
 
       await _firestore.collection(_collectionName).doc(uid).set(user.toMap());
@@ -24,6 +27,101 @@ class UserService {
     } catch (e) {
       print('Error creating user document: $e');
     }
+  }
+
+  /// Ensure an existing user's document has `displayName`, `usernameLower`,
+  /// and `shareActivity` populated so pre-migration accounts appear in
+  /// reader search and have an explicit privacy preference.
+  static Future<void> ensureProfileFields({
+    required String uid,
+    required String email,
+  }) async {
+    try {
+      final docRef = _firestore.collection(_collectionName).doc(uid);
+      final doc = await docRef.get();
+      if (!doc.exists) {
+        await createUser(uid: uid, email: email);
+        return;
+      }
+
+      final data = doc.data() ?? const <String, dynamic>{};
+      final updates = <String, dynamic>{};
+      final storedDisplay = (data['displayName'] as String?)?.trim();
+      final effectiveDisplay =
+          storedDisplay != null && storedDisplay.isNotEmpty
+              ? storedDisplay
+              : UserModel.deriveDisplayName(email);
+
+      if (storedDisplay == null || storedDisplay.isEmpty) {
+        updates['displayName'] = effectiveDisplay;
+      }
+
+      final storedLower = (data['usernameLower'] as String?)?.trim();
+      if (storedLower == null || storedLower.isEmpty) {
+        updates['usernameLower'] = effectiveDisplay.toLowerCase();
+      }
+
+      if (data['shareActivity'] is! bool) {
+        updates['shareActivity'] = true;
+      }
+
+      if (updates.isNotEmpty) {
+        await docRef.set(updates, SetOptions(merge: true));
+      }
+    } catch (e) {
+      print('Error ensuring user profile fields: $e');
+    }
+  }
+
+  /// Read whether the user shares reading activity with friends.
+  /// Defaults to `true` when the field is absent.
+  static Future<bool> getShareActivity(String uid) async {
+    final doc = await _firestore.collection(_collectionName).doc(uid).get();
+    final value = doc.data()?['shareActivity'];
+    return value is bool ? value : true;
+  }
+
+  /// Update whether the user shares reading activity with friends.
+  /// Throws on failure so callers can roll back optimistic UI state.
+  static Future<void> setShareActivity({
+    required String uid,
+    required bool shareActivity,
+  }) async {
+    await _firestore
+        .collection(_collectionName)
+        .doc(uid)
+        .set({'shareActivity': shareActivity}, SetOptions(merge: true));
+  }
+
+  /// Prefix-search readers by `usernameLower` (never querying or exposing
+  /// `email`, per docs/DATA_MODEL.md).
+  static Future<List<UserModel>> searchReadersByUsername(
+    String query, {
+    String? excludeUid,
+    int limit = 20,
+  }) async {
+    final lower = query.trim().toLowerCase();
+    Query<Map<String, dynamic>> ref = _firestore.collection(_collectionName);
+
+    if (lower.isNotEmpty) {
+      ref = ref
+          .where('usernameLower', isGreaterThanOrEqualTo: lower)
+          .where('usernameLower', isLessThan: '$lower\uf8ff')
+          .orderBy('usernameLower');
+    } else {
+      ref = ref.orderBy('usernameLower');
+    }
+
+    final snapshot = await ref.limit(limit).get();
+    return snapshot.docs
+        .map((doc) => UserModel.fromMap(doc.data(), doc.id))
+        .where(
+          (user) =>
+              user.uid != excludeUid &&
+              user.role == 'user' &&
+              user.usernameLower.isNotEmpty,
+        )
+        .toList();
   }
 
   /// Get a user by UID

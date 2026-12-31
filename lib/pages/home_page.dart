@@ -5,7 +5,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../services/friend_service.dart';
 import '../services/librarian_service.dart';
+import '../services/user_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/rating_badge.dart';
 import '../widgets/responsive_shell.dart';
@@ -62,7 +64,17 @@ class _HomePageState extends State<HomePage> {
         }
       });
       _checkLibrarianStatus();
+      _ensureProfileFields();
     });
+  }
+
+  Future<void> _ensureProfileFields() async {
+    final currentUser = user;
+    if (currentUser == null) return;
+    await UserService.ensureProfileFields(
+      uid: currentUser.uid,
+      email: currentUser.email ?? '',
+    );
   }
 
   Future<void> _checkLibrarianStatus() async {
@@ -92,16 +104,50 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() {});
       _checkLibrarianStatus();
+      _ensureProfileFields();
     });
   }
 
   void _select(HomeSection section) => setState(() => _section = section);
 
-  // TODO(backend): write these to Firestore (friendRequests / friends).
-  Future<void> _sendRequest(String targetUid) async {}
-  Future<void> _acceptRequest(String targetUid) async {}
-  Future<void> _declineRequest(String targetUid) async {}
-  Future<void> _removeFriend(String targetUid) async {}
+  Future<void> _sendRequest(String targetUid) async {
+    final uid = user?.uid;
+    if (uid == null) throw StateError('Please sign in first.');
+    await FriendService.sendFriendRequest(fromUid: uid, toUid: targetUid);
+  }
+
+  Future<void> _acceptRequest(String targetUid) async {
+    final uid = user?.uid;
+    if (uid == null) throw StateError('Please sign in first.');
+    await FriendService.acceptFriendRequest(
+      currentUid: uid,
+      requesterUid: targetUid,
+    );
+  }
+
+  Future<void> _declineRequest(String targetUid) async {
+    final uid = user?.uid;
+    if (uid == null) throw StateError('Please sign in first.');
+    await FriendService.declineFriendRequest(
+      currentUid: uid,
+      requesterUid: targetUid,
+    );
+  }
+
+  Future<void> _cancelRequest(String targetUid) async {
+    final uid = user?.uid;
+    if (uid == null) throw StateError('Please sign in first.');
+    await FriendService.cancelFriendRequest(
+      currentUid: uid,
+      targetUid: targetUid,
+    );
+  }
+
+  Future<void> _removeFriend(String targetUid) async {
+    final uid = user?.uid;
+    if (uid == null) throw StateError('Please sign in first.');
+    await FriendService.removeFriend(currentUid: uid, friendUid: targetUid);
+  }
 
   List<_NavEntry> _entries() {
     final loggedIn = user != null;
@@ -220,9 +266,11 @@ class _HomePageState extends State<HomePage> {
       HomeSection.catalog => _CatalogView(searchController: _searchCtrl),
       HomeSection.friends => FriendsPage(
         embedded: true,
+        currentUserId: uid,
         onSendRequest: _sendRequest,
         onAcceptRequest: _acceptRequest,
         onDeclineRequest: _declineRequest,
+        onCancelRequest: _cancelRequest,
         onRemoveFriend: _removeFriend,
       ),
       HomeSection.history => HistoryPage(userId: uid, embedded: true),
