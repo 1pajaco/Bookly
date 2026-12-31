@@ -1,24 +1,73 @@
 import 'package:flutter/material.dart';
 
 import '../models/rental.dart';
+import '../services/library_service.dart';
 import '../services/rental_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/responsive_shell.dart';
 
-class HistoryPage extends StatelessWidget {
-  const HistoryPage({super.key, required this.userId, this.embedded = false});
+class HistoryPage extends StatefulWidget {
+  const HistoryPage({
+    super.key,
+    required this.userId,
+    this.embedded = false,
+    this.rentalsStream,
+    this.libraryNameLoader,
+  });
 
   final String userId;
 
   /// True when shown inside ResponsiveShell, which supplies the app bar.
   final bool embedded;
 
+  /// Optional override for testing or custom rental streams.
+  final Stream<List<Rental>>? rentalsStream;
+
+  /// Optional override for resolving library IDs to display names.
+  final Future<String> Function(String libraryId)? libraryNameLoader;
+
+  @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  late Stream<List<Rental>> _rentals;
+  final Map<String, Future<String>> _libraryNames = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _rentals = _createRentalsStream();
+  }
+
+  @override
+  void didUpdateWidget(HistoryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.userId != oldWidget.userId ||
+        widget.rentalsStream != oldWidget.rentalsStream) {
+      _rentals = _createRentalsStream();
+    }
+    if (widget.libraryNameLoader != oldWidget.libraryNameLoader) {
+      _libraryNames.clear();
+    }
+  }
+
+  Stream<List<Rental>> _createRentalsStream() {
+    return widget.rentalsStream ??
+        RentalService.getUserRentalHistory(widget.userId);
+  }
+
+  Future<String> _libraryName(String libraryId) {
+    final loader = widget.libraryNameLoader ?? LibraryService.getLibraryName;
+    return _libraryNames.putIfAbsent(libraryId, () => loader(libraryId));
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = ResponsiveFormContainer(
       maxWidth: 760,
       child: StreamBuilder<List<Rental>>(
-        stream: RentalService.getUserRentalHistory(userId),
+        stream: _rentals,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(
@@ -41,6 +90,7 @@ class HistoryPage extends StatelessWidget {
             separatorBuilder: (context, index) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
               final rental = rentals[index];
+              final libraryId = rental.libraryId?.trim();
               return Card(
                 child: ListTile(
                   leading: _CoverImage(url: rental.bookCoverUrl),
@@ -54,6 +104,8 @@ class HistoryPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (libraryId != null && libraryId.isNotEmpty)
+                          _borrowedFromLibrary(libraryId),
                         Text('Rented: ${_formatDate(rental.rentalDate)}'),
                         Text('Due: ${_formatDate(rental.dueDate)}'),
                         if (rental.returnedDate != null)
@@ -72,11 +124,24 @@ class HistoryPage extends StatelessWidget {
       ),
     );
 
-    if (embedded) return body;
+    if (widget.embedded) return body;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Rental History')),
       body: body,
+    );
+  }
+
+  Widget _borrowedFromLibrary(String libraryId) {
+    return FutureBuilder<String>(
+      future: _libraryName(libraryId),
+      builder: (context, snap) => Text(
+        snap.hasData
+            ? 'Borrowed from: ${snap.data}'
+            : (snap.hasError
+                  ? 'Borrowed from: Unknown library'
+                  : 'Borrowed from: loading...'),
+      ),
     );
   }
 
