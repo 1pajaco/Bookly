@@ -17,16 +17,12 @@ class Auth {
       password: password,
     );
     
-    // Check if user document exists, if not create it
+    // Ensure the user's Firestore document and profile search fields exist
     if (userCredential.user != null) {
-      final existingUser = await UserService.getUser(userCredential.user!.uid);
-      if (existingUser == null) {
-        // User doesn't have a Firestore document yet, create it
-        await UserService.createUser(
-          uid: userCredential.user!.uid,
-          email: email,
-        );
-      }
+      await UserService.ensureProfileFields(
+        uid: userCredential.user!.uid,
+        email: userCredential.user!.email ?? email,
+      );
     }
   }
 
