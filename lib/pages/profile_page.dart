@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../auth.dart';
 import '../models/rental.dart';
 import '../services/rental_service.dart';
 import '../services/librarian_service.dart';
+import '../services/library_service.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/responsive_shell.dart';
 
@@ -69,14 +69,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<String> _libraryName(String libraryId) {
-    return _libraryNames.putIfAbsent(libraryId, () async {
-      final doc = await FirebaseFirestore.instance
-          .collection('libraries')
-          .doc(libraryId)
-          .get();
-      final name = (doc.data()?['name'] as String?)?.trim();
-      return name != null && name.isNotEmpty ? name : 'Unknown library';
-    });
+    return _libraryNames.putIfAbsent(
+      libraryId,
+      () => LibraryService.getLibraryName(libraryId),
+    );
   }
 
   @override

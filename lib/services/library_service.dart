@@ -11,6 +11,20 @@ class LibraryService {
     return snapshot.docs.first.id;
   }
 
+  /// Get the display name of a library by document ID.
+  /// Returns `'Unknown library'` if the document does not exist or has no name.
+  static Future<String> getLibraryName(String libraryId) async {
+    final trimmedId = libraryId.trim();
+    if (trimmedId.isEmpty) return 'Unknown library';
+
+    final doc = await _firestore
+        .collection(_librariesCollection)
+        .doc(trimmedId)
+        .get();
+    final name = (doc.data()?['name'] as String?)?.trim();
+    return name != null && name.isNotEmpty ? name : 'Unknown library';
+  }
+
   /// Add [count] copies for every book in `books` collection under given library.
   /// Structure: libraries/{libraryId}/books/{bookId}/copies/{copyId}
   static Future<Map<String, int>> addCopiesForAllBooksToLibrary({

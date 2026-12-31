@@ -1,4 +1,3 @@
-- add description where the users borrowed the book
 - add offline page if the user wasnt logged in
 
 - fix google API search, it doesnt work
